@@ -1,0 +1,633 @@
+# Requirements and Interpretation
+
+## Original email text
+
+```text
+[1]Input: video stream captured from camera (the one from your laptop should be enough; use its default video format)
+Output: processed video stream displayed on a screen (using a screen as sink would allow us to preserve the performance; basically, we aim for sort of a real time transformation which preserves the frame rate of the input)
+Processing: The application which is fed with the input above shall perform the following actions:
+Force the format at the output to H264
+Scale the video
+Invert colors
+Flip it
+Deliverables (minimum): README (compiling instructions), build system (makefile, autotools, or whatever you prefer), sources (in any versioning tool you prefer, your GitHub would be great).
+Misc: A compiled programming language shall be used and ideally Linux for the host OS.
+```
+
+**Status:** Working interpretation; some output and implementation details remain open
+**Source:** `plan.md` and the original project challenge
+**Purpose:** Record each requirement, its current interpretation, and its
+dependencies before implementation begins.
+
+## Functional requirements
+
+<details>
+<summary>FR-01 — Camera input · Status: Not started</summary>
+
+**Original wording**
+
+> Input: video stream captured from camera (the one from your laptop should be enough; use its default video format)
+
+**Prerequisites**
+
+- [x] If developing in WSL, make the Windows camera available inside WSL.
+
+  Install USBIPD-WIN once from PowerShell:
+
+  ```powershell
+  winget install --interactive --exact dorssel.usbipd-win
+  ```
+
+  These `usbipd` commands run in **Windows PowerShell**, not in WSL. After
+  installation, open a WSL terminal and leave it running. Then open a fresh
+  **PowerShell as Administrator**, find the camera's `BUSID`, and enter it
+  when prompted:
+
+  ```powershell
+  usbipd list
+  $busid = Read-Host "Enter the camera BUSID"
+  usbipd bind --busid $busid
+  usbipd attach --wsl --busid $busid
+  ```
+
+  If `winget` is unavailable, install USBIPD-WIN using the instructions in
+  [Microsoft's WSL USB guide](https://learn.microsoft.com/windows/wsl/connect-usb).
+
+- [ ] Install compatible camera and multimedia tools/libraries in WSL.
+
+  For Ubuntu or Debian-based WSL distributions:
+
+  ```bash
+  sudo apt update
+  ```
+
+  Then install the packages with this single-line command:
+
+  ```bash
+  sudo apt install -y usbutils v4l-utils gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-base gstreamer1.0-x libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+  ```
+
+- [x] Confirm the camera can be accessed with elevated privileges.
+
+  Replace `/dev/video0` if the camera appears under a different device path:
+
+  ```bash
+  id
+  ls -l /dev/video*
+  sudo v4l2-ctl --device=/dev/video0 --all
+  ```
+
+  This confirms access with `sudo`; access as the normal user has not been
+  tested.
+
+**Manual validation**
+
+- [x] Confirm the attached USB camera is visible in WSL.
+
+  ```bash
+  lsusb
+  ```
+
+- [x] Identify the camera capture node and distinguish it from the metadata node.
+
+  ```bash
+  sudo v4l2-ctl --device=/dev/video0 --all
+  sudo v4l2-ctl --device=/dev/video1 --all
+  ```
+
+- [x] Inspect the camera's supported formats.
+
+  Replace `/dev/video0` with the camera's capture device path:
+
+  ```bash
+  sudo v4l2-ctl --device=/dev/video0 --list-formats-ext
+  ```
+
+- [x] Read the camera's current active format and frame interval.
+
+  Replace `/dev/video0` with the camera's capture device path. This reports the
+  current active format and frame interval. On this PC, it reported
+  1280x720 MJPEG at 30 FPS before explicit-size previews and 640x480 MJPEG at
+  30 FPS afterward. UVC descriptors in the second environment separately
+  reported firmware-declared defaults of 1280x720 at 30 FPS for MJPEG and
+  1280x720 at 10 FPS for YUYV.
+
+  ```bash
+  sudo v4l2-ctl --device=/dev/video0 --get-fmt-video --get-parm
+  ```
+
+- [x] Open a camera stream and confirm live video works in WSL.
+
+  This command was reported to work on the currently configured PC. Stop the
+  stream with `Ctrl+C`.
+
+  ```bash
+  sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=320,height=240,framerate=30/1 ! jpegdec ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+  ```
+
+  A second successful preview used 640x480:
+
+  ```bash
+  sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+  ```
+
+  These tests explicitly request 320x240 and 640x480 MJPEG at 30 FPS. They
+  verify preview and FPS display at both sizes, but do not test the camera's
+  default mode or a fixed 15-second benchmark.
+
+**Coding sub-requirements** *(after prerequisites and manual validation)*
+
+- [ ] Open a camera and receive its live video frames.
+- [ ] Use the camera's default capture format; do not force a resolution or pixel format.
+- [ ] Report clearly if the camera cannot be found, opened, or read.
+
+**Acceptance**
+
+- [ ] The application receives live frames from the camera using its default capture format.
+
+**Implementation:** Not started.
+
+**Validation evidence:** On the currently configured PC, USB passthrough is
+confirmed. `/dev/video0` is a V4L2 video-capture node and `/dev/video1` is a
+metadata-only node. Before running explicit-size previews, the active capture
+mode was reported as 1280x720 MJPEG at 30 FPS. After the previews, a later
+query reported 640x480 MJPEG at 30 FPS. The camera reports MJPEG and YUYV
+capture modes. V4L2 inspection and permission checks use `sudo` on this PC.
+Live video was displayed with the FPS overlay at 320x240 and 640x480 MJPEG,
+both requested at 30 FPS. In the second environment, the firmware-declared
+1280x720 MJPEG mode produced a gray image, while tested YUYV modes produced
+corrupted or partially green images. A separate user-provided test summary
+reports 30.15 FPS for direct V4L2 capture and 30.55 average FPS for GStreamer
+rendering at 320x240 MJPEG, with no gaps or sink drops reported; the exact
+timed measurement window is not recorded here. Normal-user access has not
+been validated.
+
+**Decision from the validation summary:** On startup, query the active V4L2
+format and frame interval with `VIDIOC_G_FMT` and `VIDIOC_G_PARM`; use that
+configuration unless the user supplies a supported override. Keep
+firmware-declared per-format defaults distinct from the current V4L2
+configuration.
+
+</details>
+
+<details>
+<summary>FR-02 — Scale the video · Status: Not implemented</summary>
+
+**Original wording**
+
+> Scale the video
+
+**Interpretation**
+
+Change the dimensions of each video frame. The target dimensions and whether
+aspect ratio should be preserved have not been specified.
+
+**Manual validation**
+
+- [ ] Use a known input pattern or image and verify the output dimensions match
+  the agreed target dimensions.
+- [ ] Check the result for the agreed aspect-ratio behavior (preserve, crop,
+  or stretch).
+- [x] A camera-fed 320x240-to-640x480 GStreamer scaling preview was run; the
+  verbose output showed 640x480 output caps. See `console_full.log`.
+
+The target dimensions and aspect-ratio behavior must be decided before these
+checks can be completed. Scaling changes the camera video frame's pixel
+dimensions; it does not change the monitor's resolution. A screen sink may
+resize the preview to fit its window, so use the verbose negotiated caps—not
+the window size—to check the output resolution.
+
+This command uses the camera's known working MJPEG 640x480@30 mode and scales
+the actual camera video down to 320x240. The input resolution is 640x480 to
+match the other transformation checks; the different output resolution
+demonstrates scaling. The example output size is not yet an agreed requirement.
+Replace `/dev/video0` or the input caps if needed for your camera. Stop the
+preview with `Ctrl+C`.
+
+```bash
+sudo gst-launch-1.0 -v v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoscale ! video/x-raw,width=320,height=240 ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+```
+
+In the verbose output, confirm the caps after `videoscale` report
+`width=(int)320, height=(int)240`. This validates the GStreamer pipeline with
+camera input, not wcam_app.
+
+**Coding sub-requirements**
+
+- [ ] Apply scaling to each frame using the selected implementation.
+- [ ] Make the target dimensions configurable or document the agreed fixed
+  dimensions.
+
+**Acceptance**
+
+- [ ] The output frames have the agreed dimensions and aspect-ratio behavior.
+
+**Implementation:** Not started.
+
+**Validation evidence:** A GStreamer `videoscale` pipeline was exercised with
+camera input, scaling 320x240 to 640x480. The console log shows 640x480 output
+caps and a rendered average of 30.09 FPS with zero reported drops before the
+preview window closed. Scaling has not been implemented in wcam_app.
+
+</details>
+
+<details>
+<summary>FR-03 — Invert colors · Status: Not implemented</summary>
+
+**Original wording**
+
+> Invert colors
+
+**Interpretation**
+
+Apply a color-inversion transformation to each video frame. The exact
+color-space behavior and expected output appearance need confirmation.
+
+**Manual validation**
+
+- [ ] Use an input pattern or image with known colors and compare the output
+  against the agreed inverted-color reference.
+- [ ] Check the result with each pixel format that the application claims to
+  support.
+
+The inversion behavior and supported formats must be agreed before these
+checks can be completed. Compare the actual camera preview before and after
+inversion. These commands use the known working MJPEG 640x480@30 mode; replace
+`/dev/video0` or the input caps if needed. Stop each preview with `Ctrl+C`.
+
+The inversion command requires GStreamer's Frei0r filter. Check availability
+with `gst-inspect-1.0 frei0r-filter-invert0r`; if it is missing on Ubuntu or
+Debian, install the packages with:
+
+```bash
+sudo apt install -y gstreamer1.0-plugins-bad frei0r-plugins
+```
+
+Baseline:
+
+```bash
+sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+```
+
+Inverted:
+
+```bash
+sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoconvert ! frei0r-filter-invert0r ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+```
+
+The user ran both commands. Each reached the PLAYING state, then ended after
+the `ximagesink` output window was closed and reported `Output window was
+closed`. The user reported that they worked. This confirms the camera-fed
+GStreamer pipelines ran, but visual comparison against an agreed inversion
+reference and validation in wcam_app remain outstanding. Prefer stopping the
+preview with `Ctrl+C` in the terminal.
+
+**Coding sub-requirements**
+
+- [ ] Apply color inversion to each frame using the selected implementation.
+- [ ] Define and document the color-space behavior and supported pixel formats.
+
+**Acceptance**
+
+- [ ] The output matches the agreed color-inversion behavior for supported
+  formats.
+
+**Implementation:** Not started.
+
+**Validation evidence:** The GStreamer Frei0r inversion element was exercised
+with actual camera input, but the application transformation has not been
+implemented. Visual comparison against an agreed inversion reference and
+validation in wcam_app remain outstanding.
+
+</details>
+
+<details>
+<summary>FR-04 — Flip the image · Status: Not implemented</summary>
+
+**Original wording**
+
+> Flip it
+
+**Interpretation**
+
+Support flipping each frame horizontally and vertically as separate
+operations.
+
+**Manual validation**
+
+- [x] Compare a camera preview with the output after each flip direction
+  separately. The user reports both flip commands worked.
+
+Compare the actual camera preview with each flip direction separately. These
+commands use the known working MJPEG 640x480@30 mode; replace `/dev/video0` or
+the input caps if needed. Run each command separately and stop each preview
+with `Ctrl+C`.
+
+Baseline:
+
+```bash
+sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+```
+
+Horizontal flip:
+
+```bash
+sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoflip method=horizontal-flip ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+```
+
+Vertical flip:
+
+```bash
+sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoflip method=vertical-flip ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+```
+
+**Coding sub-requirements**
+
+- [ ] Support horizontal flipping as an independently selectable operation.
+- [ ] Support vertical flipping as an independently selectable operation.
+
+**Acceptance**
+
+- [ ] The output is flipped in the selected direction.
+
+**Implementation:** Not started.
+
+**Validation evidence:** The user reports that the separate horizontal and
+vertical GStreamer camera-preview commands worked. The transformations have
+not been implemented or validated in wcam_app.
+
+</details>
+
+<details>
+<summary>FR-05 — H.264 output · Status: Not implemented</summary>
+
+**Original wording**
+
+> Force the format at the output to H264
+
+**Interpretation**
+
+Encode the processed video as H.264 at the required output point. Its
+consumer and relationship to screen display remain unresolved.
+
+**Prerequisites**
+
+- [ ] Select an available H.264 encoder plugin and confirm it accepts the
+  processed video format.
+- [ ] Clarify whether the encoded stream is decoded for local display or
+  delivered through a separate output branch.
+
+**Manual validation**
+
+- [ ] Verify the encoded output is negotiated and identified as H.264.
+- [ ] Decode the encoded output and confirm the video remains viewable.
+- [ ] After transformations are agreed, confirm they are present in the
+  encoded output.
+- [x] A camera-fed pipeline with scaling, color inversion, horizontal flip,
+  H.264 encode/decode, and screen output reached PLAYING. See
+  `console_full.log`; H.264 caps were not captured in that run.
+
+Check that the required GStreamer elements are installed:
+
+```bash
+gst-inspect-1.0 x264enc
+gst-inspect-1.0 h264parse
+gst-inspect-1.0 avdec_h264
+```
+
+On Ubuntu or Debian, install their packages if needed:
+
+```bash
+sudo apt install -y gstreamer1.0-plugins-ugly gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
+
+This command uses the camera's known working MJPEG 640x480@30 mode, encodes
+the decoded frames as H.264, decodes them again, and displays the result.
+Replace `/dev/video0` or the input caps if needed; stop with `Ctrl+C`.
+
+```bash
+sudo gst-launch-1.0 -v v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoconvert ! x264enc tune=zerolatency speed-preset=ultrafast bitrate=2000 ! h264parse ! avdec_h264 ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+```
+
+In the verbose output, look for negotiated `video/x-h264` caps between the
+encoder and decoder. This tests a provisional encode/decode/display path with
+camera input; it does not decide the final output topology or test wcam_app.
+
+**Coding sub-requirements**
+
+- [ ] Encode the processed frames as H.264.
+- [ ] Report encoder setup and runtime errors explicitly.
+
+**Acceptance**
+
+- [ ] The processed video is available as H.264 at the agreed output point.
+
+**Implementation:** Not started.
+
+**Validation evidence:** The complete transformation and H.264 pipeline has
+not been implemented in wcam_app. A separate GStreamer camera pipeline with
+scaling, inversion, horizontal flip, H.264 encode/decode, and screen output
+reached PLAYING; it stopped after the output window closed. H.264 caps and
+visual correctness were not recorded.
+
+</details>
+
+<details>
+<summary>FR-06 — Screen output · Status: Not implemented</summary>
+
+**Original wording**
+
+> Output: processed video stream displayed on a screen
+
+**Interpretation**
+
+Render the processed video locally through a native screen sink. “Sink” means
+the pipeline's output consumer; it does not by itself mean file or network
+output.
+
+**Prerequisites**
+
+- [x] A Linux display environment is available through WSLg.
+- [x] A GStreamer X11 screen sink (`ximagesink`) is available.
+
+**Manual validation**
+
+- [x] A live camera preview with an FPS overlay was displayed using
+  `ximagesink` at explicit MJPEG modes. See the FR-01 preview commands above.
+- [ ] Display the transformed output after scaling, inversion, and flipping
+  are implemented.
+
+To run a direct 640x480 camera-to-screen preview, stop it with `Ctrl+C`:
+
+```bash
+sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false
+```
+
+**Coding sub-requirements** *(after prerequisites and manual validation)*
+
+- [ ] Render processed frames in a native window using a screen sink.
+- [ ] Handle display setup and runtime errors and close the sink cleanly.
+
+**Acceptance**
+
+- [ ] The user can see the processed video in a native window.
+
+**Implementation:** Not started.
+
+**Validation evidence:** Native preview has been reported working through
+WSLg with `ximagesink`. A standalone GStreamer pipeline with scaling,
+inversion, horizontal flipping, H.264 encode/decode, and screen output reached
+PLAYING; final output behavior and wcam_app have not been validated.
+
+**First-release scope:** Display the camera video in a native local window.
+Browser-based presentation is deferred to a future release. The relationship
+between H.264 encoding and native display remains open under FR-05.
+
+</details>
+
+<details>
+<summary>FR-07 — Preserve frame rate · Status: Not implemented</summary>
+
+**Original wording**
+
+> using a screen as sink would allow us to preserve the performance; basically,
+> we aim for sort of a real time transformation which preserves the frame rate
+> of the input
+
+**Interpretation**
+
+Keep output FPS as close as practical to the measured input FPS while
+preserving frame integrity. The screen sink is a proposed way to avoid extra
+output work; it does not guarantee frame-rate preservation.
+
+**Prerequisites**
+
+- [x] Camera input modes and nominal rates have been inspected.
+- [x] FPS display has been exercised during native preview.
+- [x] A 15-second camera-to-screen benchmark command is documented below.
+
+**Manual validation**
+
+- [x] In the second environment, MJPEG 320x240 direct capture was reported
+  at 30.15 FPS, with 30/30 frames and no sequence gaps.
+- [x] In that environment, GStreamer rendering at MJPEG 320x240 was reported
+  at 30.55 average FPS, with 469 rendered frames, zero sink-reported drops,
+  and confirmed visual integrity.
+- [x] The console log records a camera-fed GStreamer scaling preview with
+  360 rendered frames, zero reported drops, and 30.09 average FPS over about
+  12.15 seconds. This was not the documented 15-second benchmark.
+- [ ] Run the documented 15-second benchmark and record its results. The
+  existing approximately 12.15-second scaling run is not this fixed-duration
+  benchmark.
+- [ ] Measure the full transformed and H.264 output path after implementation.
+
+For a 15-second camera preview and FPS measurement, run this command and let
+`timeout` stop it; do not close the preview window. Replace `/dev/video0` or
+the input caps if needed:
+
+```bash
+sudo timeout --signal=INT 15s gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480,framerate=30/1 ! jpegdec ! videoconvert ! fpsdisplaysink video-sink=ximagesink text-overlay=true sync=false fps-update-interval=1000
+```
+
+Record the `fpsdisplaysink` current/average FPS, rendered frames, and reported
+drops. GNU `timeout` may return status 124 when it reaches the 15-second
+limit; that status is expected for this timed run. This measures the
+camera-to-screen preview, not the full transformed/H.264 application.
+
+**Coding and validation sub-requirements**
+
+- [ ] Compare measured input and displayed output FPS during the same run.
+- [ ] Record dropped frames when the sink reports them.
+
+**Acceptance**
+
+The challenge specifies no minimum FPS, maximum latency, or acceptable
+frame-drop threshold. A numerical pass/fail threshold remains undecided;
+measurements are validation evidence, not mandatory user-facing telemetry.
+
+**Implementation:** Not started.
+
+</details>
+
+## H.264 output and screen relationship (provisional)
+
+The original challenge requires both H.264 output and screen display, but does
+not specify how those relate. A screen sink consumes displayable video frames;
+an H.264 encoder produces a compressed bitstream.
+
+**Working assumption only — not a confirmed requirement or implementation:**
+
+```text
+Camera
+  -> Capture / decode as required
+  -> Scale / invert / flip
+  -> H.264 encode
+  -> H.264 decode
+  -> Native screen sink
+```
+
+An alternative is to display the processed frames and encode a parallel H.264
+branch. The challenge does not say whether that encoded bitstream must be
+saved, streamed, or exposed in another way. No pipeline topology is selected
+until these points are clarified.
+
+## Original constraints and current project choices
+
+**From the challenge**
+
+- Use a compiled programming language; the challenge does not name one.
+- Linux is preferred ("ideally"), rather than stated as an absolute
+  requirement.
+
+**Current project choices, not additional challenge requirements**
+
+- C++17.
+- CMake as the build system.
+- GStreamer for the video pipeline.
+- A command-line interface for configuring runs and test cases.
+
+## Deliverables
+
+| ID | Deliverable | Current interpretation | Dependencies |
+|---|---|---|---|
+| D-01 | Source code | Sources in the project repository; C++17 is the current language choice. | Compiled-language toolchain. |
+| D-02 | Build system | Provide a build system; CMake is the current choice. | CMake and a C++ compiler. |
+| D-03 | README | Include compiling instructions. | Verified build instructions. |
+
+## Dependency relationships
+
+Processing depends on camera frames in formats the chosen elements can handle.
+H.264 output needs a compatible encoder, and screen output needs a working
+display sink.
+
+Frame-rate validation measures the end-to-end camera-to-screen path, not just
+the camera's nominal frame rate.
+
+These are logical dependencies only; they do not prescribe a final GStreamer
+pipeline topology. In particular, how encoded output and local display relate
+to each other remains to be decided.
+
+## Open questions for review
+
+1. What output dimensions should scaling use, or should they be configurable?
+2. What exact output should color inversion produce, and which pixel formats
+   must be supported?
+3. How should H.264 output relate to native display: should it be decoded
+   before display, or exposed through a separate output branch? If separate,
+   what should consume the encoded stream?
+4. Is a measurable frame-rate threshold expected? The challenge does not
+   specify one.
+
+## First-release scope
+
+Build a simple compiled C++ command-line application for Linux that captures
+the camera video and displays it in a native window. It will support a normal
+preview and the required scaling, color inversion, horizontal flip, and
+vertical flip, with run options supplied through the CLI. The required H.264
+output remains in scope; its relationship to native display is still open.
+
+## Deferred beyond the first release
+
+- Browser-based streaming and interactive web controls.
+- File recording and network streaming.
+- Camera setup and benchmark scripts.
