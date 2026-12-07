@@ -63,15 +63,15 @@ void print_help(std::ostream& output)
            << "  --input set <INDEX>            Preview a listed source\n"
            << "  --resolution get               List supported modes for the first source\n"
            << "  --resolution set <WIDTHxHEIGHT> Preview at a supported capture mode\n"
-           << "  --flip-vertically              Request a vertical flip\n"
-           << "  --flip-horizontally            Request a horizontal flip\n"
-           << "  --invert                       Request color inversion\n"
+           << "  --flip-vertically              Flip the preview vertically\n"
+           << "  --flip-horizontally            Flip the preview horizontally\n"
+           << "  --invert                       Invert preview colors\n"
            << "\n"
            << "Resolution requests are checked against the selected camera's capabilities.\n"
            << "Input indexes are 1-based; without --input set, the first source is used.\n"
            << "With no options, a live preview starts from the first source using its default format.\n"
-           << "Press Ctrl+C to stop the preview.\n"
-           << "Transformations are not applied yet.\n";
+           << "Transform options apply to the live preview and can be combined with input and resolution selection.\n"
+           << "Press Ctrl+C to stop the preview.\n";
 }
 
 int print_error(const std::string& message)
@@ -139,7 +139,8 @@ std::string list_camera_resolutions(
 
 int start_preview(
     std::size_t selected_index,
-    const std::optional<wcam_app::CameraResolution>& requested_resolution)
+    const std::optional<wcam_app::CameraResolution>& requested_resolution,
+    const wcam_app::PreviewTransforms& transforms)
 {
     wcam_app::CameraSourceInfo source_info;
     wcam_app::CameraSourceCaps resolution_caps;
@@ -161,10 +162,28 @@ int start_preview(
         std::cout << " at " << requested_resolution->width << "x"
                   << requested_resolution->height;
     }
+    if (transforms.invert || transforms.flip_horizontally
+        || transforms.flip_vertically) {
+        std::cout << " with";
+        if (transforms.invert) {
+            std::cout << " color inversion";
+        }
+        if (transforms.flip_horizontally) {
+            std::cout << (transforms.invert ? "," : "")
+                      << " horizontal flip";
+        }
+        if (transforms.flip_vertically) {
+            std::cout << ((transforms.invert || transforms.flip_horizontally)
+                    ? ","
+                    : "")
+                      << " vertical flip";
+        }
+    }
     std::cout << ". Press Ctrl+C to stop.\n" << std::flush;
     if (!wcam_app::run_video_preview(
             std::move(source),
             std::move(resolution_caps),
+            transforms,
             error)) {
         return print_error(error);
     }
@@ -204,24 +223,22 @@ int main(int argc, char* argv[])
     gst_init(&argc, &argv);
 
     if (argc == 1) {
-        return start_preview(0, std::nullopt);
+        return start_preview(0, std::nullopt, {});
     }
 
     std::vector<std::string> actions;
     std::optional<std::size_t> preview_index;
     std::optional<wcam_app::CameraResolution> requested_resolution;
+    wcam_app::PreviewTransforms transforms;
     for (int i = 1; i < argc; ++i) {
         const std::string argument(argv[i]);
 
         if (argument == "--flip-vertically") {
-            actions.emplace_back(
-                "Would flip the camera preview vertically (not implemented yet).");
+            transforms.flip_vertically = true;
         } else if (argument == "--flip-horizontally") {
-            actions.emplace_back(
-                "Would flip the camera preview horizontally (not implemented yet).");
+            transforms.flip_horizontally = true;
         } else if (argument == "--invert") {
-            actions.emplace_back(
-                "Would invert the camera preview colors (not implemented yet).");
+            transforms.invert = true;
         } else if (argument == "--input") {
             if (i + 1 >= argc || argv[i + 1][0] == '-') {
                 return print_error(
@@ -307,13 +324,20 @@ int main(int argc, char* argv[])
         }
     }
 
-    if (preview_index.has_value() || requested_resolution.has_value()) {
+    const bool transformations_requested = transforms.flip_vertically
+        || transforms.flip_horizontally || transforms.invert;
+    if (preview_index.has_value()
+        || requested_resolution.has_value()
+        || transformations_requested) {
         if (!actions.empty()) {
             return print_error(
-                "'--input set' and '--resolution set' start a live preview "
-                "and cannot be combined with action-only options.");
+                "Camera queries cannot be combined with options that start "
+                "a live preview.");
         }
-        return start_preview(preview_index.value_or(0), requested_resolution);
+        return start_preview(
+            preview_index.value_or(0),
+            requested_resolution,
+            transforms);
     }
 
     for (const std::string& action : actions) {

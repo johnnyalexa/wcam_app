@@ -10,8 +10,9 @@ invert its colors, flip it, encode it as H.264, and display the processed
 video while preserving the input frame rate as much as possible.
 
 The app currently discovers cameras, displays a live preview, and can request
-a capture size supported by the selected camera. Scaling, color inversion,
-flipping, and H.264 output are still planned.
+a capture size supported by the selected camera. Horizontal and vertical
+flips and color inversion can be applied to the live preview. Scaling and
+H.264 output are still planned.
 
 ## Dependencies
 
@@ -103,7 +104,15 @@ lowercase `x` and uppercase `X` are accepted. You can combine it with
 through a capture caps filter. Without a resolution request, the camera's
 default format and size are used. Requested modes prefer JPEG when available,
 falling back to raw video. Press Ctrl+C to stop the preview.
-Scaling, color inversion, flipping, and H.264 output are not implemented yet.
+The transform flags can be combined with each other, `--input set INDEX`, and
+`--resolution set WIDTHxHEIGHT`. `--flip-horizontally` mirrors the image left
+to right; `--flip-vertically` mirrors it top to bottom. `--invert` applies
+Frei0r's color inversion filter. It converts frames to RGBA for that filter,
+then converts them back to a sink-compatible format. The runtime dependencies
+are installed by `make setup`; if inversion is unavailable, check for
+`frei0r-filter-invert0r` with `gst-inspect-1.0`.
+
+Scaling and H.264 output are not implemented yet.
 
 Remove compiled outputs with:
 
@@ -120,15 +129,20 @@ make test
 ```
 
 `make test` builds the app first, then checks help output, camera-source
-listing and invalid selections, capability-based resolution listing, valid
-resolution parsing, and invalid dimensions. Starting a real preview requires
-a connected camera and display, so verify resolution requests manually with
-`./build/wcam_app --resolution set 640x480` or
-`./build/wcam_app --input set 1 --resolution set 640x480`.
+listing and invalid selections, capability-based resolution listing, transform
+option parsing, and invalid dimensions. Starting a real preview requires a
+connected camera and display, so verify the processing flags manually, for
+example:
+
+```bash
+./build/wcam_app --input set 1 --resolution set 640x480 \
+  --flip-horizontally --flip-vertically --invert
+```
 
 ## Current status
 
 The app can discover camera sources and display a live preview from the first
 source or a selected index. It can query and request capture modes supported
-by the selected camera. Scaling, color inversion, flipping, and H.264 output
-are not implemented yet.
+by the selected camera. It can also invert colors and flip the preview
+horizontally and/or vertically. Scaling and H.264 output are not implemented
+yet.

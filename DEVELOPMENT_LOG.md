@@ -600,3 +600,12 @@ Resolution selection changes the camera capture mode; it is not display
 scaling. The captured camera log lists multiple sizes in both YUYV and MJPEG
 formats, while visual verification of the app's requested-mode preview still
 requires the user's camera and display.
+
+### 2026-12-07 — Implemented live-preview color inversion and flips
+
+The preview CLI now applies `--invert`, `--flip-horizontally`, and
+`--flip-vertically`, including combinations with camera and resolution
+selection. GStreamer uses `videoflip` for flips and converts to RGBA around
+`frei0r-filter-invert0r` for inversion. README, architecture, and requirements
+documentation now describe the implemented behavior. `make test` passes;
+visual verification through the app still requires a camera and display.

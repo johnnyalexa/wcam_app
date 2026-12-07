@@ -21,6 +21,7 @@ assert_contains()
 output="$("$app" --help)"
 assert_contains "$output" "Usage: wcam_app" "--help"
 assert_contains "$output" "--input set <INDEX>" "--help"
+assert_contains "$output" "--invert" "--help"
 
 input_output="$("$app" --input get)"
 assert_contains "$input_output" "Available camera inputs:" "--input get"
@@ -45,6 +46,24 @@ if [[ "$input_output" == *"No camera input sources found."* ]]; then
     [[ "$status" -eq 2 ]] || fail "empty default preview returned status $status"
     assert_contains "$output" "No camera input sources were found" \
         "no-argument preview without available sources"
+
+    if output="$("$app" --invert --flip-horizontally --flip-vertically 2>&1)"; then
+        fail "transformed preview succeeded without available sources"
+    else
+        status=$?
+    fi
+    [[ "$status" -eq 2 ]] || fail "transformed preview without sources returned status $status"
+    assert_contains "$output" "No camera input sources were found" \
+        "transformed preview without available sources"
+
+    if output="$("$app" --resolution set 320X240 --invert 2>&1)"; then
+        fail "transformed resolution preview succeeded without available sources"
+    else
+        status=$?
+    fi
+    [[ "$status" -eq 2 ]] || fail "transformed resolution preview returned status $status"
+    assert_contains "$output" "No camera input sources were found" \
+        "transformed resolution preview without available sources"
 
     if output="$("$app" --resolution get 2>&1)"; then
         fail "--resolution get succeeded without available sources"
@@ -77,6 +96,17 @@ else
     assert_contains "$output" "is not in the current camera list" \
         "out-of-range input index"
 
+    if output="$("$app" --input set "$invalid_index" \
+        --resolution set 320X240 --invert \
+        --flip-horizontally --flip-vertically 2>&1)"; then
+        fail "transformed preview accepted an out-of-range input index"
+    else
+        status=$?
+    fi
+    [[ "$status" -eq 2 ]] || fail "transformed invalid input returned status $status"
+    assert_contains "$output" "is not in the current camera list" \
+        "transformed preview with out-of-range input"
+
     resolution_output="$("$app" --resolution get)"
     assert_contains "$resolution_output" "Supported camera resolutions for" \
         "--resolution get"
@@ -91,31 +121,14 @@ fi
 assert_contains "$output" "Input index must be a positive number" \
     "invalid input index"
 
-if output="$("$app" --resolution set 320X240 --invert 2>&1)"; then
-    fail "resolution set with an action-only option was accepted"
+if output="$("$app" --resolution set 0x600 --invert \
+    --flip-horizontally --flip-vertically 2>&1)"; then
+    fail "zero-width transformed resolution was accepted"
 else
     status=$?
 fi
-[[ "$status" -eq 2 ]] || fail "mixed resolution/action options returned status $status"
-assert_contains "$output" "cannot be combined with action-only options" \
-    "valid uppercase resolution parsing"
-
-if output="$("$app" --resolution set 800x600 --invert 2>&1)"; then
-    fail "resolution set was not routed to preview mode"
-else
-    status=$?
-fi
-[[ "$status" -eq 2 ]] || fail "resolution set with an action returned status $status"
-assert_contains "$output" "cannot be combined with action-only options" \
-    "arbitrary positive resolution parsing"
-
-if output="$("$app" --resolution set 0x600 2>&1)"; then
-    fail "zero-width resolution was accepted"
-else
-    status=$?
-fi
-[[ "$status" -eq 2 ]] || fail "invalid dimensions returned status $status"
+[[ "$status" -eq 2 ]] || fail "invalid transformed dimensions returned status $status"
 assert_contains "$output" "Invalid resolution '0x600'" \
-    "invalid resolution dimensions"
+    "invalid dimensions with transform options"
 
 printf 'CLI tests passed.\n'

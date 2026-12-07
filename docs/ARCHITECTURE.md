@@ -26,9 +26,9 @@ the video before displaying it, or encode a separate branch while displaying
 the processed frames? Native display is part of the first release; browser
 delivery is future work.
 
-The diagram shows the intended full design. Camera discovery, live preview, and
-selecting a camera capture size advertised by its capabilities are implemented;
-scaling, inversion, flips, and H.264 output are not.
+The diagram shows the intended full design. Camera discovery, live preview,
+capture-size selection, inversion, and flips are implemented. Scaling and
+H.264 output are not.
 
 ## Command-line options
 
@@ -43,14 +43,14 @@ scaling, inversion, flips, and H.264 output are not.
   Either lowercase `x` or uppercase `X` is accepted. For caps expressed as
   ranges, `set` still checks the requested exact size even though `get` only
   lists discrete sizes.
-- `--flip-vertically`, `--flip-horizontally`, and `--invert` report the
-  requested transformations. They can be combined in action-reporting mode;
-  they are not yet applied to a live preview.
+- `--flip-vertically`, `--flip-horizontally`, and `--invert` apply the
+  requested transformations to a live preview. They can be combined with
+  each other, `--input set`, and `--resolution set`.
 
 The no-option path previews the first source using its default format and
 capture size. `--input set` selects another source, and `--resolution set`
 constrains the selected (or default first) source to a requested capture size.
-Transformation flags still report intent only and are not applied.
+Transformation flags add optional processing stages after decoding.
 
 ### Live preview pipeline
 
@@ -64,15 +64,20 @@ raw-video caps are used. This follows the validated
 camera path and avoids the corrupted YUYV frames reported in the capture
 tests. For an explicit JPEG mode, the pipeline uses `jpegdec` directly; raw
 modes go directly to `videoconvert`. The default, unconstrained preview
-continues to use `decodebin` for format discovery and decoding.
+continues to use `decodebin` for format discovery and decoding. Optional
+horizontal and vertical flipping use `videoflip`. Color inversion converts to
+RGBA, applies `frei0r-filter-invert0r`, and converts the result back to a
+display-compatible format. When multiple transforms are requested, the flip
+stage precedes the inversion stage.
 
 To avoid the OpenGL/Zink initialization errors seen in WSLg, the app prefers
 `ximagesink` when `DISPLAY` is set, and `waylandsink` when only
 `WAYLAND_DISPLAY` is set. It falls back to `autovideosink` if the preferred
 element is unavailable. Ctrl+C stops the pipeline.
 
-This stage displays the camera stream and can select among sizes supported by
-the camera's caps. It does not yet scale, invert, flip, or encode to H.264.
+This stage displays the camera stream, can select among sizes supported by the
+camera's caps, and can apply optional flipping and color inversion. It does
+not yet scale or encode to H.264.
 
 ### Camera source discovery
 
@@ -152,6 +157,8 @@ The implementation uses these APIs:
 | Query and constrain modes | `GstCaps` | Read `gst_device_get_caps()`, construct exact-size JPEG or raw-video caps, and use `gst_caps_intersect_full()` to confirm the requested size is advertised. |
 | Create the capture source | `gst_device_create_element()` | Create the provider-configured source element for the selected device; the app does not construct `v4l2src` from a hard-coded `/dev/videoN` path. |
 | Build and link the pipeline | `GstElement`, `GstBin`, and `GstPad` | Create the pipeline and elements, add them to the bin, link fixed pads, and connect `decodebin`'s `pad-added` signal for the default-format preview. |
+| Flip video | `videoflip` plugin | Apply horizontal, vertical, or combined flips after converting decoded frames to raw video. |
+| Invert colors | `frei0r-filter-invert0r` plugin | Convert raw video to RGBA, invert color channels, then convert to the sink-compatible output format. |
 | Start, monitor, and stop playback | `GstBus` and element state APIs | Set the pipeline to `PLAYING`, poll the bus for error/end-of-stream messages, and set it to `NULL` during cleanup. |
 
 GStreamer libraries and GStreamer plugins are separate parts of the runtime.
@@ -162,6 +169,9 @@ to select a decoder based on negotiated caps. An explicit JPEG mode uses
 `jpegdec`; an explicit raw-video mode links directly to `videoconvert`.
 `ximagesink` is preferred for X11/WSLg, `waylandsink` for Wayland-only
 sessions, and `autovideosink` is the fallback.
+Transform filters are runtime plugins: `videoflip` is provided by GStreamer
+good plugins, while the inversion filter requires GStreamer bad plugins and
+Frei0r plugins.
 
 Use `gst-inspect-1.0 <factory>` to check whether a runtime element is installed
 and to inspect its supported pad caps, for example:
@@ -171,6 +181,8 @@ gst-inspect-1.0 v4l2src
 gst-inspect-1.0 jpegdec
 gst-inspect-1.0 decodebin
 gst-inspect-1.0 videoconvert
+gst-inspect-1.0 videoflip
+gst-inspect-1.0 frei0r-filter-invert0r
 gst-inspect-1.0 ximagesink
 gst-inspect-1.0 waylandsink
 ```
@@ -230,8 +242,7 @@ shortcuts for the common workflow:
   and GStreamer development files, and points to `make setup` if any are missing.
 - `make clean` removes compiled outputs but keeps the CMake configuration.
 - `make test` builds the app and runs its CLI integration checks through CTest.
-- `make inverted-test` is planned for when video processing is implemented.
 
 The `setup`, `attach-camera`, `detach-camera`, `build`, `clean`, and `test`
-targets are implemented. Basic camera capture and display are implemented;
-video processing and the inverted-video test remain future work.
+targets are implemented. Basic camera capture, color inversion, and flips are
+implemented; scaling and H.264 output remain future work.

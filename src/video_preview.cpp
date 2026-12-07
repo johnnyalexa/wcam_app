@@ -158,6 +158,7 @@ std::string describe_gstreamer_error(GstMessage* message)
 bool wcam_app::run_video_preview(
     CameraSourceElement source,
     CameraSourceCaps resolution_caps,
+    const PreviewTransforms& transforms,
     std::string& error)
 {
     error.clear();
@@ -233,6 +234,63 @@ bool wcam_app::run_video_preview(
         error = "GStreamer could not create the 'videoconvert' element.";
         return false;
     }
+    ElementHandle flip;
+    if (transforms.flip_vertically || transforms.flip_horizontally) {
+        flip.reset(gst_element_factory_make("videoflip", "camera-flip"));
+        if (!flip) {
+            error = "GStreamer could not create the 'videoflip' element. "
+                "Install the GStreamer good plugins (run 'make setup').";
+            return false;
+        }
+
+        const gint method = transforms.flip_vertically
+            && transforms.flip_horizontally
+            ? 2
+            : (transforms.flip_horizontally ? 4 : 5);
+        g_object_set(flip.get(), "method", method, nullptr);
+    }
+
+    ElementHandle invert_caps_filter;
+    ElementHandle inverter;
+    ElementHandle output_converter;
+    if (transforms.invert) {
+        invert_caps_filter.reset(
+            gst_element_factory_make("capsfilter", "invert-rgba-format"));
+        if (!invert_caps_filter) {
+            error = "GStreamer could not create the 'capsfilter' element.";
+            return false;
+        }
+        GstCaps* rgba_caps = gst_caps_new_simple(
+            "video/x-raw",
+            "format",
+            G_TYPE_STRING,
+            "RGBA",
+            nullptr);
+        if (rgba_caps == nullptr) {
+            error = "GStreamer could not create RGBA caps for color inversion.";
+            return false;
+        }
+        g_object_set(invert_caps_filter.get(), "caps", rgba_caps, nullptr);
+        gst_caps_unref(rgba_caps);
+
+        inverter.reset(
+            gst_element_factory_make("frei0r-filter-invert0r", "color-inverter"));
+        if (!inverter) {
+            error = "GStreamer could not create the "
+                "'frei0r-filter-invert0r' element. Install "
+                "'gstreamer1.0-plugins-bad' and 'frei0r-plugins' "
+                "(run 'make setup').";
+            return false;
+        }
+
+        output_converter.reset(
+            gst_element_factory_make("videoconvert", "output-converter"));
+        if (!output_converter) {
+            error = "GStreamer could not create the output 'videoconvert' element.";
+            return false;
+        }
+    }
+
     const char* sink_factory = select_video_sink_factory();
     ElementHandle sink(gst_element_factory_make(sink_factory, "preview-sink"));
     if (!sink && std::string(sink_factory) != "autovideosink") {
@@ -250,12 +308,20 @@ bool wcam_app::run_video_preview(
     GstElement* caps_filter_element = caps_filter.get();
     GstElement* decoder_element = decoder.get();
     GstElement* converter_element = converter.get();
+    GstElement* flip_element = flip.get();
+    GstElement* invert_caps_filter_element = invert_caps_filter.get();
+    GstElement* inverter_element = inverter.get();
+    GstElement* output_converter_element = output_converter.get();
     GstElement* sink_element = sink.get();
     GstBin* bin = GST_BIN(pipeline.get());
     if (!add_element(bin, source)
         || (caps_filter && !add_element(bin, caps_filter))
         || (decoder && !add_element(bin, decoder))
         || !add_element(bin, converter)
+        || (flip && !add_element(bin, flip))
+        || (invert_caps_filter && !add_element(bin, invert_caps_filter))
+        || (inverter && !add_element(bin, inverter))
+        || (output_converter && !add_element(bin, output_converter))
         || !add_element(bin, sink)) {
         error = "GStreamer could not add an element to the preview pipeline.";
         return false;
@@ -292,8 +358,35 @@ bool wcam_app::run_video_preview(
         error = "GStreamer could not link raw camera video to videoconvert.";
         return false;
     }
-    if (!gst_element_link(converter_element, sink_element)) {
-        error = "GStreamer could not link videoconvert to the video sink.";
+    GstElement* output_tail = converter_element;
+    if (flip_element != nullptr) {
+        if (!gst_element_link(output_tail, flip_element)) {
+            error = "GStreamer could not link videoconvert to videoflip.";
+            return false;
+        }
+        output_tail = flip_element;
+    }
+    if (inverter_element != nullptr) {
+        if (!gst_element_link(output_tail, invert_caps_filter_element)) {
+            error = "GStreamer could not link the preview to the RGBA capsfilter.";
+            return false;
+        }
+        if (!gst_element_link(
+                invert_caps_filter_element,
+                inverter_element)) {
+            error = "GStreamer could not link the RGBA capsfilter to "
+                "frei0r-filter-invert0r.";
+            return false;
+        }
+        if (!gst_element_link(inverter_element, output_converter_element)) {
+            error = "GStreamer could not link frei0r-filter-invert0r to "
+                "videoconvert.";
+            return false;
+        }
+        output_tail = output_converter_element;
+    }
+    if (!gst_element_link(output_tail, sink_element)) {
+        error = "GStreamer could not link the processed preview to the video sink.";
         return false;
     }
 

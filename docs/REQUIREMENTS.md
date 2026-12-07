@@ -22,7 +22,7 @@ dependencies before implementation begins.
 ## Functional requirements
 
 <details>
-<summary>FR-01 — Camera input · Status: Not started</summary>
+<summary>FR-01 — Camera input · Status: Implemented; default-mode validation pending</summary>
 
 **Original wording**
 
@@ -137,15 +137,18 @@ dependencies before implementation begins.
 
 **Coding sub-requirements** *(after prerequisites and manual validation)*
 
-- [ ] Open a camera and receive its live video frames.
-- [ ] Use the camera's default capture format; do not force a resolution or pixel format.
-- [ ] Report clearly if the camera cannot be found, opened, or read.
+- [x] Open a camera and receive its live video frames.
+- [x] Use the camera's default capture format; do not force a resolution or pixel format.
+- [x] Report clearly if the camera cannot be found, opened, or read.
 
 **Acceptance**
 
 - [ ] The application receives live frames from the camera using its default capture format.
 
-**Implementation:** Not started.
+**Implementation:** Camera discovery and live preview are implemented. Without
+`--resolution set`, the preview leaves the camera's capture format unconstrained
+and lets GStreamer negotiate and decode it. Camera discovery, pipeline setup,
+and runtime failures are reported to the user.
 
 **Validation evidence:** On the currently configured PC, USB passthrough is
 confirmed. `/dev/video0` is a V4L2 video-capture node and `/dev/video1` is a
@@ -232,7 +235,7 @@ preview window closed. Scaling has not been implemented in wcam_app.
 </details>
 
 <details>
-<summary>FR-03 — Invert colors · Status: Not implemented</summary>
+<summary>FR-03 — Invert colors · Status: Implemented; app validation pending</summary>
 
 **Original wording**
 
@@ -240,8 +243,10 @@ preview window closed. Scaling has not been implemented in wcam_app.
 
 **Interpretation**
 
-Apply a color-inversion transformation to each video frame. The exact
-color-space behavior and expected output appearance need confirmation.
+Apply Frei0r's per-channel color inversion to each video frame. The app
+converts decoded frames to RGBA for the filter, then converts them back to a
+sink-compatible format. Other input formats are supported when GStreamer can
+convert them to RGBA.
 
 **Manual validation**
 
@@ -250,9 +255,8 @@ color-space behavior and expected output appearance need confirmation.
 - [ ] Check the result with each pixel format that the application claims to
   support.
 
-The inversion behavior and supported formats must be agreed before these
-checks can be completed. Compare the actual camera preview before and after
-inversion. These commands use the known working MJPEG 640x480@30 mode; replace
+Compare the actual camera preview before and after inversion. These commands
+use the known working MJPEG 640x480@30 mode; replace
 `/dev/video0` or the input caps if needed. Stop each preview with `Ctrl+C`.
 
 The inversion command requires GStreamer's Frei0r filter. Check availability
@@ -284,25 +288,26 @@ preview with `Ctrl+C` in the terminal.
 
 **Coding sub-requirements**
 
-- [ ] Apply color inversion to each frame using the selected implementation.
-- [ ] Define and document the color-space behavior and supported pixel formats.
+- [x] Apply color inversion to each frame using the selected implementation.
+- [x] Define and document the color-space behavior and supported pixel formats.
 
 **Acceptance**
 
 - [ ] The output matches the agreed color-inversion behavior for supported
   formats.
 
-**Implementation:** Not started.
+**Implementation:** The preview pipeline converts to RGBA, applies
+`frei0r-filter-invert0r`, and converts to a sink-compatible output format.
+`--invert` can be combined with flip, camera, and resolution options.
 
 **Validation evidence:** The GStreamer Frei0r inversion element was exercised
-with actual camera input, but the application transformation has not been
-implemented. Visual comparison against an agreed inversion reference and
-validation in wcam_app remain outstanding.
+with actual camera input. Validation of the transformed wcam_app preview and
+visual comparison against a known-color reference remain outstanding.
 
 </details>
 
 <details>
-<summary>FR-04 — Flip the image · Status: Not implemented</summary>
+<summary>FR-04 — Flip the image · Status: Implemented; app validation pending</summary>
 
 **Original wording**
 
@@ -343,18 +348,20 @@ sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480
 
 **Coding sub-requirements**
 
-- [ ] Support horizontal flipping as an independently selectable operation.
-- [ ] Support vertical flipping as an independently selectable operation.
+- [x] Support horizontal flipping as an independently selectable operation.
+- [x] Support vertical flipping as an independently selectable operation.
 
 **Acceptance**
 
 - [ ] The output is flipped in the selected direction.
 
-**Implementation:** Not started.
+**Implementation:** `--flip-horizontally` and `--flip-vertically` apply
+independent flips through GStreamer's `videoflip` element. The options can be
+combined; requesting both produces a 180-degree rotation.
 
 **Validation evidence:** The user reports that the separate horizontal and
-vertical GStreamer camera-preview commands worked. The transformations have
-not been implemented or validated in wcam_app.
+vertical GStreamer camera-preview commands worked. Validation of the
+transformed wcam_app preview remains outstanding.
 
 </details>
 
