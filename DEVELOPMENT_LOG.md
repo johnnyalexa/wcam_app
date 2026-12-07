@@ -588,3 +588,15 @@ GStreamer device source, `decodebin`, `videoconvert`, and a display sink
 without forcing capture caps. X11 is preferred on WSLg to avoid OpenGL/Zink
 driver initialization errors. Scaling, color inversion, flips, resolution
 changes, and H.264 output remain future work.
+
+### 2026-12-07 — Added camera capture resolution selection
+
+`--resolution get` now queries the first `GstDevice`'s caps, and
+`--resolution set WIDTHxHEIGHT` applies a supported capture size with a
+`capsfilter` before decoding. The get operation lists discrete sizes
+advertised in raw-video and JPEG caps; set checks the requested exact size
+against the selected device's capabilities and prefers MJPEG when available.
+Resolution selection changes the camera capture mode; it is not display
+scaling. The captured camera log lists multiple sizes in both YUYV and MJPEG
+formats, while visual verification of the app's requested-mode preview still
+requires the user's camera and display.

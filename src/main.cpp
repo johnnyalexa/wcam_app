@@ -13,11 +13,6 @@
 
 namespace {
 
-bool is_supported_resolution(const std::string& resolution)
-{
-    return resolution == "320x240" || resolution == "640x480";
-}
-
 std::string normalize_resolution(std::string resolution)
 {
     for (char& character : resolution) {
@@ -28,6 +23,36 @@ std::string normalize_resolution(std::string resolution)
     return resolution;
 }
 
+std::optional<wcam_app::CameraResolution> parse_resolution(
+    std::string resolution)
+{
+    resolution = normalize_resolution(std::move(resolution));
+    const std::size_t separator = resolution.find('x');
+    if (separator == std::string::npos
+        || resolution.find('x', separator + 1) != std::string::npos) {
+        return std::nullopt;
+    }
+
+    wcam_app::CameraResolution parsed{};
+    const auto width_result = std::from_chars(
+        resolution.data(),
+        resolution.data() + separator,
+        parsed.width);
+    const auto height_result = std::from_chars(
+        resolution.data() + separator + 1,
+        resolution.data() + resolution.size(),
+        parsed.height);
+    if (width_result.ec != std::errc{}
+        || width_result.ptr != resolution.data() + separator
+        || height_result.ec != std::errc{}
+        || height_result.ptr != resolution.data() + resolution.size()
+        || parsed.width <= 0
+        || parsed.height <= 0) {
+        return std::nullopt;
+    }
+    return parsed;
+}
+
 void print_help(std::ostream& output)
 {
     output << "Usage: wcam_app [OPTIONS]\n"
@@ -36,17 +61,17 @@ void print_help(std::ostream& output)
            << "  --help                         Print this help and exit\n"
            << "  --input get                    List available video sources\n"
            << "  --input set <INDEX>            Preview a listed source\n"
-           << "  --resolution get               List simulated supported resolutions\n"
-           << "  --resolution set <WIDTHxHEIGHT> Request a supported resolution\n"
+           << "  --resolution get               List supported modes for the first source\n"
+           << "  --resolution set <WIDTHxHEIGHT> Preview at a supported capture mode\n"
            << "  --flip-vertically              Request a vertical flip\n"
            << "  --flip-horizontally            Request a horizontal flip\n"
            << "  --invert                       Request color inversion\n"
            << "\n"
-           << "Supported simulated resolutions: 320x240 and 640x480.\n"
+           << "Resolution requests are checked against the selected camera's capabilities.\n"
            << "Input indexes are 1-based; without --input set, the first source is used.\n"
            << "With no options, a live preview starts from the first source using its default format.\n"
            << "Press Ctrl+C to stop the preview.\n"
-           << "Resolution requests and video transformations are not applied yet.\n";
+           << "Transformations are not applied yet.\n";
 }
 
 int print_error(const std::string& message)
@@ -94,23 +119,53 @@ std::string describe_camera_source(const wcam_app::CameraSourceInfo& source)
     return description;
 }
 
-int start_preview(std::size_t selected_index)
+std::string list_camera_resolutions(
+    const wcam_app::CameraSourceInfo& source)
+{
+    std::string output =
+        "Supported camera resolutions for " + source.display_name + ":";
+    if (source.supported_resolutions.empty()) {
+        return output
+            + "\nNo discrete capture resolutions were advertised.";
+    }
+
+    for (const wcam_app::CameraResolution resolution
+         : source.supported_resolutions) {
+        output += "\n  " + std::to_string(resolution.width) + "x"
+            + std::to_string(resolution.height);
+    }
+    return output;
+}
+
+int start_preview(
+    std::size_t selected_index,
+    const std::optional<wcam_app::CameraResolution>& requested_resolution)
 {
     wcam_app::CameraSourceInfo source_info;
+    wcam_app::CameraSourceCaps resolution_caps;
     std::string error;
     wcam_app::CameraSourceElement source =
         wcam_app::create_camera_source_element(
             selected_index,
+            requested_resolution,
             source_info,
+            resolution_caps,
             error);
     if (!source) {
         return print_error(error);
     }
 
     std::cout << "Starting live preview from "
-              << describe_camera_source(source_info)
-              << ". Press Ctrl+C to stop.\n" << std::flush;
-    if (!wcam_app::run_video_preview(std::move(source), error)) {
+              << describe_camera_source(source_info);
+    if (requested_resolution.has_value()) {
+        std::cout << " at " << requested_resolution->width << "x"
+                  << requested_resolution->height;
+    }
+    std::cout << ". Press Ctrl+C to stop.\n" << std::flush;
+    if (!wcam_app::run_video_preview(
+            std::move(source),
+            std::move(resolution_caps),
+            error)) {
         return print_error(error);
     }
     return 0;
@@ -149,11 +204,12 @@ int main(int argc, char* argv[])
     gst_init(&argc, &argv);
 
     if (argc == 1) {
-        return start_preview(0);
+        return start_preview(0, std::nullopt);
     }
 
     std::vector<std::string> actions;
     std::optional<std::size_t> preview_index;
+    std::optional<wcam_app::CameraResolution> requested_resolution;
     for (int i = 1; i < argc; ++i) {
         const std::string argument(argv[i]);
 
@@ -213,25 +269,34 @@ int main(int argc, char* argv[])
 
             const std::string operation(argv[++i]);
             if (operation == "get") {
+                std::vector<wcam_app::CameraSourceInfo> sources;
+                if (!discover_camera_sources(sources)) {
+                    return 2;
+                }
+                if (sources.empty()) {
+                    return print_error(
+                        "No camera input sources were found; cannot query "
+                        "supported resolutions.");
+                }
                 actions.emplace_back(
-                    "Supported resolutions (simulated; camera capabilities are "
-                    "not queried):\n  320x240\n  640x480");
+                    list_camera_resolutions(sources.front()));
             } else if (operation == "set") {
                 if (i + 1 >= argc || argv[i + 1][0] == '-') {
                     return print_error(
                         "Expected a resolution after '--resolution set'.");
                 }
 
-                std::string resolution = normalize_resolution(argv[++i]);
-                if (!is_supported_resolution(resolution)) {
+                const std::string resolution(argv[++i]);
+                if (requested_resolution.has_value()) {
                     return print_error(
-                        "Unsupported resolution '" + resolution
-                        + "'. Choose 320x240 or 640x480.");
+                        "Only one '--resolution set <WIDTHxHEIGHT>' is allowed.");
                 }
-
-                actions.emplace_back(
-                    "Would request camera resolution " + resolution
-                    + " (not applied yet).");
+                requested_resolution = parse_resolution(resolution);
+                if (!requested_resolution.has_value()) {
+                    return print_error(
+                        "Invalid resolution '" + normalize_resolution(resolution)
+                        + "'. Use positive WIDTHxHEIGHT dimensions, such as 640x480.");
+                }
             } else {
                 return print_error(
                     "Unknown resolution action '" + operation
@@ -242,13 +307,13 @@ int main(int argc, char* argv[])
         }
     }
 
-    if (preview_index.has_value()) {
+    if (preview_index.has_value() || requested_resolution.has_value()) {
         if (!actions.empty()) {
             return print_error(
-                "'--input set' starts a live preview and cannot be combined "
-                "with action-only options.");
+                "'--input set' and '--resolution set' start a live preview "
+                "and cannot be combined with action-only options.");
         }
-        return start_preview(*preview_index);
+        return start_preview(preview_index.value_or(0), requested_resolution);
     }
 
     for (const std::string& action : actions) {

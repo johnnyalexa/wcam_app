@@ -6,6 +6,9 @@
 
 namespace wcam_app {
 
-bool run_video_preview(CameraSourceElement source, std::string& error);
+bool run_video_preview(
+    CameraSourceElement source,
+    CameraSourceCaps resolution_caps,
+    std::string& error);
 
 }

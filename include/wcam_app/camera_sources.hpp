@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,9 +21,26 @@ struct GstElementDeleter {
 
 using CameraSourceElement = std::unique_ptr<GstElement, GstElementDeleter>;
 
+struct GstCapsDeleter {
+    void operator()(GstCaps* caps) const noexcept
+    {
+        if (caps != nullptr) {
+            gst_caps_unref(caps);
+        }
+    }
+};
+
+using CameraSourceCaps = std::unique_ptr<GstCaps, GstCapsDeleter>;
+
+struct CameraResolution {
+    int width;
+    int height;
+};
+
 struct CameraSourceInfo {
     std::string display_name;
     std::string device_path;
+    std::vector<CameraResolution> supported_resolutions;
 };
 
 bool discover_camera_sources(
@@ -31,7 +49,9 @@ bool discover_camera_sources(
 
 CameraSourceElement create_camera_source_element(
     std::size_t index,
+    const std::optional<CameraResolution>& requested_resolution,
     CameraSourceInfo& source_info,
+    CameraSourceCaps& resolution_caps,
     std::string& error);
 
 }

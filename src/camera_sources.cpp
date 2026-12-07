@@ -2,8 +2,12 @@
 
 #include <gst/gst.h>
 
+#include <algorithm>
 #include <memory>
+#include <set>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -67,6 +71,128 @@ struct PropertiesDeleter {
 using DeviceMonitor = std::unique_ptr<GstDeviceMonitor, MonitorDeleter>;
 using DeviceList = std::unique_ptr<GList, DeviceListDeleter>;
 
+std::string describe_resolution(wcam_app::CameraResolution resolution)
+{
+    return std::to_string(resolution.width) + "x"
+        + std::to_string(resolution.height);
+}
+
+wcam_app::CameraSourceCaps create_resolution_caps(
+    GstCaps* device_caps,
+    wcam_app::CameraResolution resolution)
+{
+    if (device_caps == nullptr
+        || gst_caps_is_any(device_caps)
+        || gst_caps_is_empty(device_caps)) {
+        return {};
+    }
+
+    constexpr const char* preferred_formats[] = {"image/jpeg", "video/x-raw"};
+    for (const char* media_type : preferred_formats) {
+        wcam_app::CameraSourceCaps requested_caps(gst_caps_new_empty());
+        if (!requested_caps) {
+            return {};
+        }
+
+        GstStructure* structure = gst_structure_new(
+            media_type,
+            "width",
+            G_TYPE_INT,
+            resolution.width,
+            "height",
+            G_TYPE_INT,
+            resolution.height,
+            nullptr);
+        gst_caps_append_structure_full(
+            requested_caps.get(),
+            structure,
+            gst_caps_features_new_any());
+
+        wcam_app::CameraSourceCaps supported_caps(gst_caps_intersect_full(
+            requested_caps.get(),
+            device_caps,
+            GST_CAPS_INTERSECT_FIRST));
+        if (supported_caps && !gst_caps_is_empty(supported_caps.get())) {
+            return supported_caps;
+        }
+    }
+    return {};
+}
+
+void collect_integer_values(const GValue* value, std::vector<int>& values)
+{
+    if (value == nullptr) {
+        return;
+    }
+
+    if (G_VALUE_HOLDS_INT(value)) {
+        const int dimension = g_value_get_int(value);
+        if (dimension > 0) {
+            values.push_back(dimension);
+        }
+        return;
+    }
+
+    if (GST_VALUE_HOLDS_LIST(value)) {
+        const guint count = gst_value_list_get_size(value);
+        for (guint index = 0; index < count; ++index) {
+            collect_integer_values(
+                gst_value_list_get_value(value, index),
+                values);
+        }
+    }
+}
+
+std::vector<wcam_app::CameraResolution> get_supported_resolutions(
+    GstCaps* device_caps)
+{
+    std::vector<wcam_app::CameraResolution> resolutions;
+    if (device_caps == nullptr
+        || gst_caps_is_any(device_caps)
+        || gst_caps_is_empty(device_caps)) {
+        return resolutions;
+    }
+
+    std::set<std::pair<int, int>> seen;
+    const guint structure_count = gst_caps_get_size(device_caps);
+    for (guint index = 0; index < structure_count; ++index) {
+        const GstStructure* structure = gst_caps_get_structure(device_caps, index);
+        const gchar* media_type = gst_structure_get_name(structure);
+        if (!g_str_has_prefix(media_type, "video/")
+            && !g_str_equal(media_type, "image/jpeg")) {
+            continue;
+        }
+
+        std::vector<int> widths;
+        std::vector<int> heights;
+        collect_integer_values(
+            gst_structure_get_value(structure, "width"),
+            widths);
+        collect_integer_values(
+            gst_structure_get_value(structure, "height"),
+            heights);
+        for (const int width : widths) {
+            for (const int height : heights) {
+                const wcam_app::CameraResolution resolution{width, height};
+                if (!create_resolution_caps(device_caps, resolution)
+                    || !seen.emplace(width, height).second) {
+                    continue;
+                }
+                resolutions.push_back(resolution);
+            }
+        }
+    }
+
+    std::sort(
+        resolutions.begin(),
+        resolutions.end(),
+        [](const auto& left, const auto& right) {
+            return std::pair{left.width, left.height}
+                < std::pair{right.width, right.height};
+        });
+    return resolutions;
+}
+
 DeviceMonitor start_camera_device_monitor(std::string& error)
 {
     DeviceMonitor monitor(gst_device_monitor_new());
@@ -129,6 +255,7 @@ DeviceList get_camera_devices(GstDeviceMonitor* monitor)
 
 bool get_source_info(
     GstDevice* device,
+    GstCaps* device_caps,
     wcam_app::CameraSourceInfo& source_info,
     std::string& error)
 {
@@ -147,7 +274,8 @@ bool get_source_info(
 
     source_info = {
         display_name.get(),
-        path != nullptr ? path : ""
+        path != nullptr ? path : "",
+        get_supported_resolutions(device_caps)
     };
     return true;
 }
@@ -169,8 +297,11 @@ bool wcam_app::discover_camera_sources(
     DeviceList devices = get_camera_devices(monitor.get());
     for (GList* item = devices.get(); item != nullptr; item = item->next) {
         CameraSourceInfo source_info;
+        auto* device = GST_DEVICE(item->data);
+        CameraSourceCaps device_caps(gst_device_get_caps(device));
         if (!get_source_info(
-                GST_DEVICE(item->data),
+                device,
+                device_caps.get(),
                 source_info,
                 error)) {
             sources.clear();
@@ -184,10 +315,13 @@ bool wcam_app::discover_camera_sources(
 
 wcam_app::CameraSourceElement wcam_app::create_camera_source_element(
     std::size_t index,
+    const std::optional<CameraResolution>& requested_resolution,
     CameraSourceInfo& source_info,
+    CameraSourceCaps& resolution_caps,
     std::string& error)
 {
     source_info = {};
+    resolution_caps.reset();
     error.clear();
 
     DeviceMonitor monitor = start_camera_device_monitor(error);
@@ -215,8 +349,22 @@ wcam_app::CameraSourceElement wcam_app::create_camera_source_element(
     }
 
     auto* device = GST_DEVICE(selected->data);
-    if (!get_source_info(device, source_info, error)) {
+    CameraSourceCaps device_caps(gst_device_get_caps(device));
+    if (!get_source_info(device, device_caps.get(), source_info, error)) {
         return {};
+    }
+
+    if (requested_resolution.has_value()) {
+        resolution_caps = create_resolution_caps(
+            device_caps.get(),
+            *requested_resolution);
+        if (!resolution_caps) {
+            error = "Camera '" + source_info.display_name
+                + "' does not advertise resolution "
+                + describe_resolution(*requested_resolution) + ".";
+            source_info = {};
+            return {};
+        }
     }
 
     GstElement* source = gst_device_create_element(device, "camera-source");

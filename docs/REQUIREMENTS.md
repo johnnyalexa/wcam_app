@@ -589,10 +589,11 @@ until these points are clarified.
   and `--resolution set WIDTHxHEIGHT`,
   `--flip-vertically`, `--flip-horizontally`, and `--invert`. Camera inputs
   are discovered through GStreamer; `--input set INDEX` starts a preview, and
-  the first discovered source is used by default. Resolution reporting is
-  simulated for 320x240 and 640x480. The basic preview is implemented, while
-  scaling, inversion, flips, resolution changes, and H.264 output remain
-  unimplemented.
+  the first discovered source is used by default. `--resolution get` queries
+  the first source's discrete capture sizes; `--resolution set` applies an
+  exact capture size when supported by the selected camera.
+  Camera discovery, preview, and these resolution requests are implemented,
+  while scaling, inversion, flips, and H.264 output remain unimplemented.
 - An explicit `make setup` command for installing Linux dependencies;
   `make build` will not install packages automatically.
 

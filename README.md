@@ -9,7 +9,9 @@ The first release is intended to capture a live camera stream, scale it,
 invert its colors, flip it, encode it as H.264, and display the processed
 video while preserving the input frame rate as much as possible.
 
-This initial project scaffold does not yet implement those features.
+The app currently discovers cameras, displays a live preview, and can request
+a capture size supported by the selected camera. Scaling, color inversion,
+flipping, and H.264 output are still planned.
 
 ## Dependencies
 
@@ -62,13 +64,15 @@ number from that list with `--input set` to start a preview; the displayed
 With no options, the first discovered source is previewed. List order can
 change when devices are connected or removed.
 
-Use `--resolution get` to list modes or `--resolution set WIDTHxHEIGHT` to
-request one. Both lowercase `x` and uppercase `X` are accepted.
-The simulated resolution list contains 320x240 and 640x480; it is not queried
-from the camera, and set requests are not applied. The preview uses the
-camera's default format and displays it in a native video window. Resolution
-changes, scaling, color inversion, flipping, and H.264 output are not
-implemented yet. Press Ctrl+C to stop the preview.
+Use `--resolution get` to list the discrete capture sizes advertised by the
+first camera. `--resolution set WIDTHxHEIGHT` starts a live preview at that
+capture size if the selected camera's GStreamer capabilities allow it; both
+lowercase `x` and uppercase `X` are accepted. You can combine it with
+`--input set INDEX` to choose another listed source. The request is applied
+through a capture caps filter. Without a resolution request, the camera's
+default format and size are used. Requested modes prefer JPEG when available,
+falling back to raw video. Press Ctrl+C to stop the preview.
+Scaling, color inversion, flipping, and H.264 output are not implemented yet.
 
 Remove compiled outputs with:
 
@@ -85,13 +89,15 @@ make test
 ```
 
 `make test` builds the app first, then checks help output, camera-source
-listing and invalid selections, simulated resolution listing, valid resolution
-requests, uppercase `X`, and rejection of unsupported resolutions. Starting a
-real preview requires a connected camera and display, so verify that manually
-with `./build/wcam_app` or `./build/wcam_app --input set 1`.
+listing and invalid selections, capability-based resolution listing, valid
+resolution parsing, and invalid dimensions. Starting a real preview requires
+a connected camera and display, so verify resolution requests manually with
+`./build/wcam_app --resolution set 640x480` or
+`./build/wcam_app --input set 1 --resolution set 640x480`.
 
 ## Current status
 
 The app can discover camera sources and display a live preview from the first
-source or a selected index. Resolution changes, scaling, color inversion,
-flipping, and H.264 output are not implemented yet.
+source or a selected index. It can query and request capture modes supported
+by the selected camera. Scaling, color inversion, flipping, and H.264 output
+are not implemented yet.

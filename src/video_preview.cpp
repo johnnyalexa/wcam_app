@@ -155,7 +155,10 @@ std::string describe_gstreamer_error(GstMessage* message)
 
 }
 
-bool wcam_app::run_video_preview(CameraSourceElement source, std::string& error)
+bool wcam_app::run_video_preview(
+    CameraSourceElement source,
+    CameraSourceCaps resolution_caps,
+    std::string& error)
 {
     error.clear();
     if (!source) {
@@ -169,10 +172,60 @@ bool wcam_app::run_video_preview(CameraSourceElement source, std::string& error)
         return false;
     }
 
-    ElementHandle decoder(gst_element_factory_make("decodebin", "camera-decoder"));
-    if (!decoder) {
-        error = "GStreamer could not create the 'decodebin' element.";
-        return false;
+    const bool resolution_requested = static_cast<bool>(resolution_caps);
+    bool jpeg_input = false;
+    if (resolution_requested) {
+        if (gst_caps_is_empty(resolution_caps.get())
+            || gst_caps_is_any(resolution_caps.get())
+            || gst_caps_get_size(resolution_caps.get()) == 0) {
+            error = "The requested camera resolution produced invalid caps.";
+            return false;
+        }
+
+        const GstStructure* structure =
+            gst_caps_get_structure(resolution_caps.get(), 0);
+        const gchar* media_type = structure != nullptr
+            ? gst_structure_get_name(structure)
+            : nullptr;
+        if (media_type == nullptr) {
+            error = "The requested camera resolution has no media type.";
+            return false;
+        }
+        if (g_str_equal(media_type, "image/jpeg")) {
+            jpeg_input = true;
+        } else if (!g_str_equal(media_type, "video/x-raw")) {
+            error = "Unsupported camera input format for the requested resolution: "
+                + std::string(media_type) + ".";
+            return false;
+        }
+    }
+
+    const char* decoder_factory = resolution_requested
+        ? (jpeg_input ? "jpegdec" : nullptr)
+        : "decodebin";
+    ElementHandle decoder;
+    if (decoder_factory != nullptr) {
+        decoder.reset(gst_element_factory_make(decoder_factory, "camera-decoder"));
+        if (!decoder) {
+            error = "GStreamer could not create the '" + std::string(decoder_factory)
+                + "' element.";
+            return false;
+        }
+    }
+
+    ElementHandle caps_filter;
+    if (resolution_requested) {
+        caps_filter.reset(
+            gst_element_factory_make("capsfilter", "camera-resolution"));
+        if (!caps_filter) {
+            error = "GStreamer could not create the 'capsfilter' element.";
+            return false;
+        }
+        g_object_set(
+            caps_filter.get(),
+            "caps",
+            resolution_caps.get(),
+            nullptr);
     }
     ElementHandle converter(
         gst_element_factory_make("videoconvert", "camera-converter"));
@@ -194,31 +247,55 @@ bool wcam_app::run_video_preview(CameraSourceElement source, std::string& error)
     g_print("Using GStreamer video sink: %s\n", sink_factory);
 
     GstElement* source_element = source.get();
+    GstElement* caps_filter_element = caps_filter.get();
     GstElement* decoder_element = decoder.get();
     GstElement* converter_element = converter.get();
     GstElement* sink_element = sink.get();
     GstBin* bin = GST_BIN(pipeline.get());
     if (!add_element(bin, source)
-        || !add_element(bin, decoder)
+        || (caps_filter && !add_element(bin, caps_filter))
+        || (decoder && !add_element(bin, decoder))
         || !add_element(bin, converter)
         || !add_element(bin, sink)) {
         error = "GStreamer could not add an element to the preview pipeline.";
         return false;
     }
 
-    if (!gst_element_link(source_element, decoder_element)) {
-        error = "GStreamer could not link the camera source to decodebin.";
+    GstElement* input_tail = source_element;
+    if (caps_filter_element != nullptr) {
+        if (!gst_element_link(source_element, caps_filter_element)) {
+            error = "GStreamer could not link the camera source to capsfilter.";
+            return false;
+        }
+        input_tail = caps_filter_element;
+    }
+
+    if (decoder_element != nullptr) {
+        if (!gst_element_link(input_tail, decoder_element)) {
+            error = "GStreamer could not link the camera input to "
+                + std::string(decoder_factory) + ".";
+            return false;
+        }
+        if (jpeg_input) {
+            if (!gst_element_link(decoder_element, converter_element)) {
+                error = "GStreamer could not link jpegdec to videoconvert.";
+                return false;
+            }
+        } else {
+            g_signal_connect(
+                decoder_element,
+                "pad-added",
+                G_CALLBACK(on_decode_pad_added),
+                converter_element);
+        }
+    } else if (!gst_element_link(input_tail, converter_element)) {
+        error = "GStreamer could not link raw camera video to videoconvert.";
         return false;
     }
     if (!gst_element_link(converter_element, sink_element)) {
         error = "GStreamer could not link videoconvert to the video sink.";
         return false;
     }
-    g_signal_connect(
-        decoder_element,
-        "pad-added",
-        G_CALLBACK(on_decode_pad_added),
-        converter_element);
 
     BusHandle bus(gst_element_get_bus(pipeline.get()));
     if (!bus) {

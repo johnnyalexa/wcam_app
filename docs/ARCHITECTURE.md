@@ -26,8 +26,9 @@ the video before displaying it, or encode a separate branch while displaying
 the processed frames? Native display is part of the first release; browser
 delivery is future work.
 
-The diagram shows the intended full design. Camera discovery and a basic live
-preview are implemented; scaling, inversion, flips, and H.264 output are not.
+The diagram shows the intended full design. Camera discovery, live preview, and
+selecting a camera capture size advertised by its capabilities are implemented;
+scaling, inversion, flips, and H.264 output are not.
 
 ## Command-line options
 
@@ -35,34 +36,43 @@ preview are implemented; scaling, inversion, flips, and H.264 output are not.
 - `--input get` lists GStreamer-discovered video sources. `--input set INDEX`
   starts a live preview from a 1-based entry in that list. With no options, the
   first discovered source is previewed.
-- `--resolution get` lists the simulated modes 320x240 and 640x480.
-- `--resolution set WIDTHxHEIGHT` reports the requested mode if it is one of
-  those two sizes. Either lowercase `x` or uppercase `X` is accepted. The list
-  is hard-coded; camera capabilities are not queried.
+- `--resolution get` lists the discrete capture sizes advertised by the first
+  camera.
+- `--resolution set WIDTHxHEIGHT` starts a preview at the requested camera
+  capture size, provided the selected camera advertises compatible caps.
+  Either lowercase `x` or uppercase `X` is accepted. For caps expressed as
+  ranges, `set` still checks the requested exact size even though `get` only
+  lists discrete sizes.
 - `--flip-vertically`, `--flip-horizontally`, and `--invert` report the
   requested transformations. They can be combined in action-reporting mode;
   they are not yet applied to a live preview.
 
-The no-option and `--input set` paths create a GStreamer preview pipeline.
-Resolution requests and transformation flags still report intent only and are
-not applied.
+The no-option path previews the first source using its default format and
+capture size. `--input set` selects another source, and `--resolution set`
+constrains the selected (or default first) source to a requested capture size.
+Transformation flags still report intent only and are not applied.
 
 ### Live preview pipeline
 
 The selected `GstDevice` creates a configured source element using
-`gst_device_create_element()`. The pipeline connects that source to
-`decodebin`, then `videoconvert`, then a display sink. `decodebin` handles
-compressed camera formats when a decoder is available; `videoconvert` adapts
-decoded raw frames to the chosen display sink. No caps are forced, so the
-camera and GStreamer negotiate using the camera's default format.
+`gst_device_create_element()`. By default, the pipeline connects that source
+to `decodebin`, then `videoconvert`, then a display sink, allowing the camera
+and GStreamer to negotiate the default format and size. For an explicit
+resolution request, a `capsfilter` after the source limits capture to that
+size. JPEG is preferred when the camera advertises that size; otherwise
+raw-video caps are used. This follows the validated
+camera path and avoids the corrupted YUYV frames reported in the capture
+tests. For an explicit JPEG mode, the pipeline uses `jpegdec` directly; raw
+modes go directly to `videoconvert`. The default, unconstrained preview
+continues to use `decodebin` for format discovery and decoding.
 
 To avoid the OpenGL/Zink initialization errors seen in WSLg, the app prefers
 `ximagesink` when `DISPLAY` is set, and `waylandsink` when only
 `WAYLAND_DISPLAY` is set. It falls back to `autovideosink` if the preferred
 element is unavailable. Ctrl+C stops the pipeline.
 
-This stage displays the camera stream only. It does not yet scale, invert,
-flip, encode to H.264, or change the camera resolution.
+This stage displays the camera stream and can select among sizes supported by
+the camera's caps. It does not yet scale, invert, flip, or encode to H.264.
 
 ### Camera source discovery
 
@@ -107,9 +117,15 @@ name may differ from the USB vendor/product label.
 
 The user-facing name comes from `gst_device_get_display_name()`. The optional
 path is read from the provider-specific properties returned by
-`gst_device_get_properties()` using the `device.path` key. `GstDevice` can also
-provide supported media capabilities through `gst_device_get_caps()`; the
-current prototype does not yet query those capabilities.
+`gst_device_get_properties()` using the `device.path` key. The app queries
+supported media capabilities through `gst_device_get_caps()`. It extracts
+discrete width and height values from raw-video and JPEG caps for
+`--resolution get`; integer ranges are not expanded into a potentially huge
+list. `--resolution set` constructs exact-size caps for the request and
+intersects them with the selected device's capabilities using
+`gst_caps_intersect_full()` before using the result as the `capsfilter`
+constraint. This checks support without relying on a hard-coded resolution
+list or issuing V4L2 ioctls directly.
 `gst_device_create_element()` creates the configured source element used by
 the selected preview, rather than rebuilding selection from its path.
 
