@@ -26,7 +26,10 @@ make setup
 ```
 
 This explicitly runs `apt-get update` and installs the required packages with
-administrator permission. The build will not install packages automatically.
+administrator permission. It then offers an optional prompt to add the current
+account to the `video` group for camera access. This grants access to video
+devices and requires a new login session to take effect. The build will not
+install packages or change group membership automatically.
 
 ## Building
 
@@ -46,10 +49,18 @@ The prototype accepts these options:
 
 ```bash
 ./build/wcam_app --help
+./build/wcam_app --input get
+./build/wcam_app --input set 1
 ./build/wcam_app --resolution get
 ./build/wcam_app --resolution set 640x480
 ./build/wcam_app --flip-vertically --flip-horizontally --invert
 ```
+
+`--input get` lists video sources discovered by GStreamer. Use the 1-based
+number from that list with `--input set`; the displayed `/dev/videoN` path, if
+available, is diagnostic information, not the selector. The first discovered
+source will be the default when preview is implemented. List order can change
+when devices are connected or removed.
 
 Use `--resolution get` to list modes or `--resolution set WIDTHxHEIGHT` to
 request one. Both lowercase `x` and uppercase `X` are accepted.

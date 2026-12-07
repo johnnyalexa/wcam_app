@@ -20,6 +20,47 @@ assert_contains()
 
 output="$("$app" --help)"
 assert_contains "$output" "Usage: wcam_app" "--help"
+assert_contains "$output" "--input set <INDEX>" "--help"
+
+output="$("$app" --input get)"
+assert_contains "$output" "Available camera inputs:" "--input get"
+
+if [[ "$output" == *"No camera input sources found."* ]]; then
+    assert_contains "$output" "check camera access permissions" \
+        "--input get without accessible sources"
+    if output="$("$app" --input set 1 2>&1)"; then
+        fail "--input set succeeded without available sources"
+    else
+        status=$?
+    fi
+    [[ "$status" -eq 2 ]] || fail "empty input list returned status $status"
+    assert_contains "$output" "No camera input sources were found" \
+        "--input set without available sources"
+else
+    assert_contains "$output" "  1: " "--input get"
+    source_count=$(grep -cE '^  [0-9]+: ' <<<"$output")
+    output="$("$app" --input set 1)"
+    assert_contains "$output" "Would select camera input 1:" "--input set 1"
+
+    invalid_index=$((source_count + 1))
+    if output="$("$app" --input set "$invalid_index" 2>&1)"; then
+        fail "out-of-range input index was accepted"
+    else
+        status=$?
+    fi
+    [[ "$status" -eq 2 ]] || fail "out-of-range input index returned status $status"
+    assert_contains "$output" "is not in the current camera list" \
+        "out-of-range input index"
+fi
+
+if output="$("$app" --input set not-a-number 2>&1)"; then
+    fail "non-numeric input index was accepted"
+else
+    status=$?
+fi
+[[ "$status" -eq 2 ]] || fail "invalid input index returned status $status"
+assert_contains "$output" "Input index must be a positive number" \
+    "invalid input index"
 
 output="$("$app" --resolution get)"
 assert_contains "$output" "320x240" "--resolution get"

@@ -12,6 +12,7 @@ pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET gstreamer-1.0)
 option(BUILD_TESTING "Build test executables" OFF)
 
 add_executable(wcam_app
+    src/camera_sources.cpp
     src/main.cpp
 )
 

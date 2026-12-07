@@ -572,3 +572,10 @@ Added a CTest integration test for help, simulated resolution listing, valid
 resolution requests, uppercase `X`, and rejection of unsupported modes.
 `make test` builds the app before running the checks; no pytest dependency is
 needed.
+
+### 2026-12-07 — Added camera source discovery
+
+Added `--input get` to list GStreamer-discovered video sources and
+`--input set INDEX` to report a requested 1-based entry. When preview is
+implemented, the first discovered source will be the default. Device paths are
+displayed only as diagnostic details; the list index is the CLI selector.
