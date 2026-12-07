@@ -165,13 +165,17 @@ CMake will do the actual build. A small top-level Makefile provides
 shortcuts for the common workflow:
 
 - `make setup` explicitly installs the required Linux packages. It requests
-  administrator permission and is never run automatically by a build.
+  administrator permission and is never run automatically by a build. On WSL
+  it offers to attach the configured camera after package installation.
+- `make attach-camera` invokes the Windows USBIPD-WIN helper to attach the
+  camera without reinstalling Linux packages.
+- `make detach-camera` returns the attached camera to Windows.
 - `make build` configures and builds the app. It checks for CMake, pkg-config,
   and GStreamer development files, and points to `make setup` if any are missing.
 - `make clean` removes compiled outputs but keeps the CMake configuration.
 - `make test` builds the app and runs its CLI integration checks through CTest.
 - `make inverted-test` is planned for when video processing is implemented.
 
-The `setup`, `build`, `clean`, and `test` targets are implemented. Basic camera
-capture and display are implemented; video processing and the inverted-video
-test remain future work.
+The `setup`, `attach-camera`, `detach-camera`, `build`, `clean`, and `test`
+targets are implemented. Basic camera capture and display are implemented;
+video processing and the inverted-video test remain future work.

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
 if ! command -v apt-get >/dev/null 2>&1; then
     printf 'This setup script requires apt-get (Ubuntu or Debian).\n' >&2
     exit 1
@@ -67,4 +69,34 @@ configure_camera_group_access()
     esac
 }
 
+configure_wsl_camera_attachment()
+{
+    local response
+    if [[ ! -r /proc/sys/kernel/osrelease ]] \
+        || ! grep -qi microsoft /proc/sys/kernel/osrelease; then
+        return
+    fi
+
+    if [[ ! -t 0 ]]; then
+        printf 'Skipping camera attachment in a non-interactive setup.\n'
+        printf 'After setup, run: make attach-camera\n'
+        return
+    fi
+
+    printf 'WSL detected. Attaching the Bison Integrated Camera makes it unavailable to Windows.\n'
+    if ! read -r -p 'Attach the camera to WSL now? [Y/n] ' response; then
+        response='n'
+    fi
+
+    case "${response,,}" in
+        n|no)
+            printf 'Skipped camera attachment. Run make attach-camera when ready.\n'
+            ;;
+        *)
+            bash "$script_dir/attach-wsl-camera.sh"
+            ;;
+    esac
+}
+
 configure_camera_group_access
+configure_wsl_camera_attachment

@@ -1,10 +1,16 @@
 BUILD_DIR ?= build
 BUILD_TYPE ?= Release
 
-.PHONY: setup build clean test
+.PHONY: setup attach-camera detach-camera build clean test
 
 setup:
 	bash scripts/setup-linux.sh
+
+attach-camera:
+	bash scripts/attach-wsl-camera.sh
+
+detach-camera:
+	bash scripts/detach-wsl-camera.sh
 
 build:
 	@command -v cmake >/dev/null 2>&1 || { printf 'CMake is required. Run make setup.\n' >&2; exit 1; }

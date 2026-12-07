@@ -31,7 +31,38 @@ This explicitly runs `apt-get update` and installs the required packages with
 administrator permission. It then offers an optional prompt to add the current
 account to the `video` group for camera access. This grants access to video
 devices and requires a new login session to take effect. The build will not
-install packages or change group membership automatically.
+install packages or change group membership automatically. When run in WSL,
+setup also offers to attach the Bison camera to WSL; accepting may display a
+Windows administrator prompt if USBIPD-WIN needs to share the device.
+
+## Reattach a camera to WSL
+
+After restarting Windows, open an Ubuntu/WSL terminal and leave it running.
+From the project directory in that terminal, run:
+
+```bash
+make attach-camera
+```
+
+The script finds the Bison Integrated Camera (`5986:212b`) and attaches it.
+If it has not been shared with USBIPD-WIN yet, the script requests Windows
+administrator approval to bind it first. If multiple matching cameras are
+connected, it asks which one to use. To specify a device manually, pass
+`-BusId 1-6` to the PowerShell script, using the current BUSID from
+`usbipd list`:
+
+```bash
+powershell.exe -NoProfile -ExecutionPolicy Bypass \
+  -File "$(wslpath -w scripts/setup-wsl-camera.ps1)" -BusId 1-6
+```
+
+Verify the camera from Ubuntu with `lsusb` or `./build/wcam_app --input get`.
+
+To return the camera to Windows, run:
+
+```bash
+make detach-camera
+```
 
 ## Building
 
