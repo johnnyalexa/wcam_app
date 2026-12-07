@@ -134,8 +134,56 @@ may appear as separate entries; `lsusb` identifies USB hardware but does not
 by itself identify which video source the application can open. When preview
 starts, the selected GStreamer device creates the pipeline's source element.
 
+### GStreamer APIs and libraries
+
+The application uses GStreamer's C API directly from C++. CMake discovers the
+`gstreamer-1.0` pkg-config module and links the imported
+`PkgConfig::GSTREAMER` target. This target supplies the GStreamer headers and
+link dependencies, including the GLib/GObject APIs used by calls such as
+`g_object_set()` and `g_signal_connect()`. The entry point calls
+`gst_init(&argc, &argv)` before using GStreamer.
+
+The implementation uses these APIs:
+
+| Purpose | GStreamer API | Use in this application |
+|---|---|---|
+| Discover cameras | `GstDeviceMonitor` | Filter for `Video/Source`, start the monitor, retrieve devices, and stop it through RAII cleanup. |
+| Read camera information | `GstDevice` | Read the display name and provider properties; `device.path` is shown as diagnostic metadata. |
+| Query and constrain modes | `GstCaps` | Read `gst_device_get_caps()`, construct exact-size JPEG or raw-video caps, and use `gst_caps_intersect_full()` to confirm the requested size is advertised. |
+| Create the capture source | `gst_device_create_element()` | Create the provider-configured source element for the selected device; the app does not construct `v4l2src` from a hard-coded `/dev/videoN` path. |
+| Build and link the pipeline | `GstElement`, `GstBin`, and `GstPad` | Create the pipeline and elements, add them to the bin, link fixed pads, and connect `decodebin`'s `pad-added` signal for the default-format preview. |
+| Start, monitor, and stop playback | `GstBus` and element state APIs | Set the pipeline to `PLAYING`, poll the bus for error/end-of-stream messages, and set it to `NULL` during cleanup. |
+
+GStreamer libraries and GStreamer plugins are separate parts of the runtime.
+The linked library provides the API; element factories such as `v4l2src`,
+`decodebin`, `jpegdec`, `videoconvert`, `capsfilter`, and the display sinks are
+loaded from installed plugins at runtime. The default preview uses `decodebin`
+to select a decoder based on negotiated caps. An explicit JPEG mode uses
+`jpegdec`; an explicit raw-video mode links directly to `videoconvert`.
+`ximagesink` is preferred for X11/WSLg, `waylandsink` for Wayland-only
+sessions, and `autovideosink` is the fallback.
+
+Use `gst-inspect-1.0 <factory>` to check whether a runtime element is installed
+and to inspect its supported pad caps, for example:
+
+```bash
+gst-inspect-1.0 v4l2src
+gst-inspect-1.0 jpegdec
+gst-inspect-1.0 decodebin
+gst-inspect-1.0 videoconvert
+gst-inspect-1.0 ximagesink
+gst-inspect-1.0 waylandsink
+```
+
+The app does not call `libv4l2` directly or issue V4L2 ioctls. V4L2 is the
+Linux camera interface used by GStreamer's video-source provider; the app
+uses `GstDeviceMonitor`, `GstDevice`, caps negotiation, and pipeline elements
+instead. `v4l2-ctl` and `lsusb` remain external troubleshooting tools.
+
 References:
 
+- [GStreamer application development overview](https://gstreamer.freedesktop.org/documentation/application-development/)
+  describes the pipeline, element, pad, and bus model used by the preview.
 - [GstDeviceMonitor](https://gstreamer.freedesktop.org/documentation/gstreamer/gstdevicemonitor.html)
   documents class filters, starting/stopping the monitor, and reading the
   initial device list through `gst_device_monitor_add_filter()`,
@@ -145,6 +193,14 @@ References:
   source element through `gst_device_get_display_name()`,
   `gst_device_get_properties()`, `gst_device_get_caps()`, and
   `gst_device_create_element()`.
+- [GstCaps](https://gstreamer.freedesktop.org/documentation/gstreamer/gstcaps.html)
+  documents media capabilities, exact-size caps, and intersection.
+- [GstBus](https://gstreamer.freedesktop.org/documentation/gstreamer/gstbus.html)
+  documents pipeline messages used to report playback errors and end of stream.
+- [GstElement](https://gstreamer.freedesktop.org/documentation/gstreamer/gstelement.html)
+  documents element state changes and pipeline element management.
+- [GstPad](https://gstreamer.freedesktop.org/documentation/gstreamer/gstpad.html)
+  documents pads and linking, including the dynamic pads emitted by `decodebin`.
 - [v4l2src](https://gstreamer.freedesktop.org/documentation/video4linux2/v4l2src.html)
   documents GStreamer's V4L2 video capture source and the Linux provider used
   to discover capture nodes.
