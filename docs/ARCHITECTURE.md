@@ -36,9 +36,10 @@ shortcuts for the common workflow:
 
 - `make setup` explicitly installs the required Linux packages. It requests
   administrator permission and is never run automatically by a build.
-- `make build` will configure and build the app. If dependencies are missing,
-  it should report that and point to `make setup`.
+- `make build` configures and builds the app. It checks for CMake, pkg-config,
+  and GStreamer development files, and points to `make setup` if any are missing.
+- `make clean` removes compiled outputs but keeps the CMake configuration.
 - `make test` and `make inverted-test` are planned for when tests are added.
 
-Only `make setup` exists so far. The build and test targets, and the test
-suite, have not been implemented.
+The `setup`, `build`, and `clean` targets are implemented. The test targets
+and test suite have not been implemented.

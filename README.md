@@ -30,15 +30,23 @@ administrator permission. The build will not install packages automatically.
 
 ## Building
 
-Run CMake from the project root:
+Configure and build with:
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+make build
 ./build/wcam_app
 ```
 
-For a Debug build, replace `Release` with `Debug`.
+The build target does not install packages. If a required dependency is missing,
+it points to `make setup`. For a Debug build, run `make build BUILD_TYPE=Debug`.
+
+Remove compiled outputs with:
+
+```bash
+make clean
+```
+
+This keeps the CMake configuration so the next build can reuse it.
 
 Tests are reserved for future implementation:
 

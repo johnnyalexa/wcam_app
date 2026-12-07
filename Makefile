@@ -1,4 +1,21 @@
-.PHONY: setup
+BUILD_DIR ?= build
+BUILD_TYPE ?= Release
+
+.PHONY: setup build clean
 
 setup:
 	bash scripts/setup-linux.sh
+
+build:
+	@command -v cmake >/dev/null 2>&1 || { printf 'CMake is required. Run make setup.\n' >&2; exit 1; }
+	@command -v pkg-config >/dev/null 2>&1 || { printf 'pkg-config is required. Run make setup.\n' >&2; exit 1; }
+	@pkg-config --exists gstreamer-1.0 || { printf 'GStreamer development files are missing. Run make setup.\n' >&2; exit 1; }
+	cmake -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=$(BUILD_TYPE)
+	cmake --build $(BUILD_DIR) --parallel
+
+clean:
+	@if [ -f "$(BUILD_DIR)/CMakeCache.txt" ]; then \
+		cmake --build "$(BUILD_DIR)" --target clean; \
+	else \
+		printf 'No configured build at %s; nothing to clean.\n' "$(BUILD_DIR)"; \
+	fi

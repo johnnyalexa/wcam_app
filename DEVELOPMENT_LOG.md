@@ -533,7 +533,7 @@ The user wants a CMake build with a Makefile front-end for setup, build, and
 test commands, including a separate inversion test. Dependency installation
 will be explicit through `make setup`; `make build` will only build and report
 missing packages. The `make setup` target is now implemented; `make build`,
-`make test`, and `make inverted-test` remain future work.
+`make test`, and `make inverted-test` were still future work at that point.
 
 ### 2026-12-07 — Added explicit dependency setup target
 
@@ -542,3 +542,16 @@ Added a top-level Makefile with `make setup`, calling
 development/runtime packages using `apt-get`, after the user explicitly runs
 the target. The build target does not install packages. `make build`,
 `make test`, and `make inverted-test` remain future work.
+
+### 2026-12-07 — Added Make build target
+
+Added `make build` to configure and compile the app through CMake. It reports
+missing CMake, pkg-config, or GStreamer development files and points to
+`make setup`; it does not install packages. `BUILD_DIR` and `BUILD_TYPE` can
+be overridden when invoking Make. The test targets remain future work.
+
+### 2026-12-07 — Added Make clean target
+
+Added `make clean` to remove compiled outputs through CMake while preserving
+the configured build directory. It reports when there is no configured build
+to clean.
