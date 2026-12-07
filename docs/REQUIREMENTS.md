@@ -597,7 +597,7 @@ until these points are clarified.
 | ID | Deliverable | Current interpretation | Dependencies |
 |---|---|---|---|
 | D-01 | Source code | Sources in the project repository; C++17 is the current language choice. | Compiled-language toolchain. |
-| D-02 | Build system | CMake builds the app; the Makefile provides `setup`, `build`, and `clean` commands, with test commands planned. | CMake, Make, and a C++ compiler. |
+| D-02 | Build system | CMake builds and tests the app; the Makefile provides `setup`, `build`, `clean`, and `test` commands. | CMake, Make, and a C++ compiler. |
 | D-03 | README | Include compiling instructions. | Verified build instructions. |
 
 ## Dependency relationships

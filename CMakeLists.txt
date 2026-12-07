@@ -36,4 +36,10 @@ endif()
 
 if(BUILD_TESTING)
     enable_testing()
+    add_test(
+        NAME cli
+        COMMAND bash
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.sh"
+            "$<TARGET_FILE:wcam_app>"
+    )
 endif()

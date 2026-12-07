@@ -66,13 +66,15 @@ make clean
 
 This keeps the CMake configuration so the next build can reuse it.
 
-Tests are reserved for future implementation:
+Run the CLI integration tests with:
 
 ```bash
-cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build
-ctest --test-dir build
+make test
 ```
+
+`make test` builds the app first, then checks help output, simulated resolution
+listing, a valid resolution request, uppercase `X`, and rejection of an
+unsupported resolution.
 
 ## Current status
 

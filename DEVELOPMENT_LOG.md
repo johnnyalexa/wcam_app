@@ -565,3 +565,10 @@ camera capture and video processing are not implemented.
 
 Resolution commands require a `get` or `set` subcommand. Both uppercase `X`
 and lowercase `x` are accepted in a resolution value.
+
+### 2026-12-07 — Added CLI integration tests
+
+Added a CTest integration test for help, simulated resolution listing, valid
+resolution requests, uppercase `X`, and rejection of unsupported modes.
+`make test` builds the app before running the checks; no pytest dependency is
+needed.

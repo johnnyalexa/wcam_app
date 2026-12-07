@@ -55,7 +55,8 @@ shortcuts for the common workflow:
 - `make build` configures and builds the app. It checks for CMake, pkg-config,
   and GStreamer development files, and points to `make setup` if any are missing.
 - `make clean` removes compiled outputs but keeps the CMake configuration.
-- `make test` and `make inverted-test` are planned for when tests are added.
+- `make test` builds the app and runs its CLI integration checks through CTest.
+- `make inverted-test` is planned for when video processing is implemented.
 
-The `setup`, `build`, and `clean` targets are implemented. The test targets
-and test suite have not been implemented.
+The `setup`, `build`, `clean`, and `test` targets are implemented. Camera
+capture, video processing, and the inverted-video test remain future work.
