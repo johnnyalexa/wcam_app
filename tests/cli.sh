@@ -36,11 +36,18 @@ if [[ "$output" == *"No camera input sources found."* ]]; then
     [[ "$status" -eq 2 ]] || fail "empty input list returned status $status"
     assert_contains "$output" "No camera input sources were found" \
         "--input set without available sources"
+
+    if output="$("$app" 2>&1)"; then
+        fail "no-argument preview succeeded without available sources"
+    else
+        status=$?
+    fi
+    [[ "$status" -eq 2 ]] || fail "empty default preview returned status $status"
+    assert_contains "$output" "No camera input sources were found" \
+        "no-argument preview without available sources"
 else
     assert_contains "$output" "  1: " "--input get"
     source_count=$(grep -cE '^  [0-9]+: ' <<<"$output")
-    output="$("$app" --input set 1)"
-    assert_contains "$output" "Would select camera input 1:" "--input set 1"
 
     invalid_index=$((source_count + 1))
     if output="$("$app" --input set "$invalid_index" 2>&1)"; then

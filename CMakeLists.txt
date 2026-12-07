@@ -14,6 +14,7 @@ option(BUILD_TESTING "Build test executables" OFF)
 add_executable(wcam_app
     src/camera_sources.cpp
     src/main.cpp
+    src/video_preview.cpp
 )
 
 target_include_directories(wcam_app

@@ -26,27 +26,43 @@ the video before displaying it, or encode a separate branch while displaying
 the processed frames? Native display is part of the first release; browser
 delivery is future work.
 
-This diagram describes the intended design, not the current implementation.
-Today, `main.cpp` parses options and prints the actions they request. It does
-not open the camera or process video.
+The diagram shows the intended full design. Camera discovery and a basic live
+preview are implemented; scaling, inversion, flips, and H.264 output are not.
 
 ## Command-line options
 
 - `--help` prints usage.
 - `--input get` lists GStreamer-discovered video sources. `--input set INDEX`
-  requests a 1-based entry from that list. The first discovered source will be
-  the default when no input is specified.
+  starts a live preview from a 1-based entry in that list. With no options, the
+  first discovered source is previewed.
 - `--resolution get` lists the simulated modes 320x240 and 640x480.
 - `--resolution set WIDTHxHEIGHT` reports the requested mode if it is one of
   those two sizes. Either lowercase `x` or uppercase `X` is accepted. The list
   is hard-coded; camera capabilities are not queried.
 - `--flip-vertically`, `--flip-horizontally`, and `--invert` report the
-  requested transformations. They can be combined.
-- With no options, the app reports that it would start a normal preview using
-  the camera's default settings.
+  requested transformations. They can be combined in action-reporting mode;
+  they are not yet applied to a live preview.
 
-These options only report intent for now. They do not create a GStreamer
-pipeline or apply camera settings and transformations.
+The no-option and `--input set` paths create a GStreamer preview pipeline.
+Resolution requests and transformation flags still report intent only and are
+not applied.
+
+### Live preview pipeline
+
+The selected `GstDevice` creates a configured source element using
+`gst_device_create_element()`. The pipeline connects that source to
+`decodebin`, then `videoconvert`, then a display sink. `decodebin` handles
+compressed camera formats when a decoder is available; `videoconvert` adapts
+decoded raw frames to the chosen display sink. No caps are forced, so the
+camera and GStreamer negotiate using the camera's default format.
+
+To avoid the OpenGL/Zink initialization errors seen in WSLg, the app prefers
+`ximagesink` when `DISPLAY` is set, and `waylandsink` when only
+`WAYLAND_DISPLAY` is set. It falls back to `autovideosink` if the preferred
+element is unavailable. Ctrl+C stops the pipeline.
+
+This stage displays the camera stream only. It does not yet scale, invert,
+flip, encode to H.264, or change the camera resolution.
 
 ### Camera source discovery
 
@@ -93,16 +109,14 @@ The user-facing name comes from `gst_device_get_display_name()`. The optional
 path is read from the provider-specific properties returned by
 `gst_device_get_properties()` using the `device.path` key. `GstDevice` can also
 provide supported media capabilities through `gst_device_get_caps()`; the
-current prototype does not yet query those capabilities. When capture is
-implemented, `gst_device_create_element()` can create a configured source
-element from the selected device rather than rebuilding selection from its
-path.
+current prototype does not yet query those capabilities.
+`gst_device_create_element()` creates the configured source element used by
+the selected preview, rather than rebuilding selection from its path.
 
 A physical camera can expose more than one capture-capable source. Such sources
 may appear as separate entries; `lsusb` identifies USB hardware but does not
 by itself identify which video source the application can open. When preview
-is implemented, the selected GStreamer device will be used to create the
-pipeline's source element.
+starts, the selected GStreamer device creates the pipeline's source element.
 
 References:
 
@@ -118,6 +132,16 @@ References:
 - [v4l2src](https://gstreamer.freedesktop.org/documentation/video4linux2/v4l2src.html)
   documents GStreamer's V4L2 video capture source and the Linux provider used
   to discover capture nodes.
+- [decodebin](https://gstreamer.freedesktop.org/documentation/playback/decodebin.html)
+  documents automatic decoding of compressed camera formats.
+- [videoconvert](https://gstreamer.freedesktop.org/documentation/videoconvertscale/videoconvert.html)
+  documents conversion between raw video formats.
+- [autovideosink](https://gstreamer.freedesktop.org/documentation/autodetect/autovideosink.html)
+  documents the fallback automatic video-sink selection.
+- [ximagesink](https://gstreamer.freedesktop.org/documentation/ximagesink/#ximagesink-page)
+  documents the X11 display sink used for WSLg's X display.
+- [waylandsink](https://gstreamer.freedesktop.org/documentation/waylandsink/#waylandsink-page)
+  documents the native Wayland display sink.
 
 ## Building and testing
 
@@ -132,5 +156,6 @@ shortcuts for the common workflow:
 - `make test` builds the app and runs its CLI integration checks through CTest.
 - `make inverted-test` is planned for when video processing is implemented.
 
-The `setup`, `build`, `clean`, and `test` targets are implemented. Camera
-capture, video processing, and the inverted-video test remain future work.
+The `setup`, `build`, `clean`, and `test` targets are implemented. Basic camera
+capture and display are implemented; video processing and the inverted-video
+test remain future work.

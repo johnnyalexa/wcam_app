@@ -579,3 +579,12 @@ Added `--input get` to list GStreamer-discovered video sources and
 `--input set INDEX` to report a requested 1-based entry. When preview is
 implemented, the first discovered source will be the default. Device paths are
 displayed only as diagnostic details; the list index is the CLI selector.
+
+### 2026-12-07 — Implemented basic live preview
+
+The no-argument run now previews the first discovered camera, and
+`--input set INDEX` previews the selected source. The pipeline uses the
+GStreamer device source, `decodebin`, `videoconvert`, and a display sink
+without forcing capture caps. X11 is preferred on WSLg to avoid OpenGL/Zink
+driver initialization errors. Scaling, color inversion, flips, resolution
+changes, and H.264 output remain future work.

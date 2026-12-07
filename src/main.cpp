@@ -1,11 +1,14 @@
 #include "wcam_app/camera_sources.hpp"
+#include "wcam_app/video_preview.hpp"
 
 #include <gst/gst.h>
 
 #include <charconv>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -32,7 +35,7 @@ void print_help(std::ostream& output)
            << "Options:\n"
            << "  --help                         Print this help and exit\n"
            << "  --input get                    List available video sources\n"
-           << "  --input set <INDEX>            Select a listed source\n"
+           << "  --input set <INDEX>            Preview a listed source\n"
            << "  --resolution get               List simulated supported resolutions\n"
            << "  --resolution set <WIDTHxHEIGHT> Request a supported resolution\n"
            << "  --flip-vertically              Request a vertical flip\n"
@@ -41,8 +44,9 @@ void print_help(std::ostream& output)
            << "\n"
            << "Supported simulated resolutions: 320x240 and 640x480.\n"
            << "Input indexes are 1-based; without --input set, the first source is used.\n"
-           << "With no options, a normal preview would use the camera's default settings.\n"
-           << "This prototype reports intended actions; it does not capture or process video.\n";
+           << "With no options, a live preview starts from the first source using its default format.\n"
+           << "Press Ctrl+C to stop the preview.\n"
+           << "Resolution requests and video transformations are not applied yet.\n";
 }
 
 int print_error(const std::string& message)
@@ -90,6 +94,28 @@ std::string describe_camera_source(const wcam_app::CameraSourceInfo& source)
     return description;
 }
 
+int start_preview(std::size_t selected_index)
+{
+    wcam_app::CameraSourceInfo source_info;
+    std::string error;
+    wcam_app::CameraSourceElement source =
+        wcam_app::create_camera_source_element(
+            selected_index,
+            source_info,
+            error);
+    if (!source) {
+        return print_error(error);
+    }
+
+    std::cout << "Starting live preview from "
+              << describe_camera_source(source_info)
+              << ". Press Ctrl+C to stop.\n" << std::flush;
+    if (!wcam_app::run_video_preview(std::move(source), error)) {
+        return print_error(error);
+    }
+    return 0;
+}
+
 std::string list_camera_sources(
     const std::vector<wcam_app::CameraSourceInfo>& sources)
 {
@@ -123,24 +149,11 @@ int main(int argc, char* argv[])
     gst_init(&argc, &argv);
 
     if (argc == 1) {
-        std::vector<wcam_app::CameraSourceInfo> sources;
-        if (!discover_camera_sources(sources)) {
-            return 2;
-        }
-        if (sources.empty()) {
-            return print_error(
-                "No camera input sources were found. Connect a camera or run "
-                "'--input get' to inspect available sources.");
-        }
-
-        std::cout << "Would start a normal camera preview using the camera's "
-                     "default settings and first available input: "
-                  << describe_camera_source(sources.front())
-                  << " (not implemented yet).\n";
-        return 0;
+        return start_preview(0);
     }
 
     std::vector<std::string> actions;
+    std::optional<std::size_t> preview_index;
     for (int i = 1; i < argc; ++i) {
         const std::string argument(argv[i]);
 
@@ -180,29 +193,17 @@ int main(int argc, char* argv[])
                 }
             }
 
-            std::vector<wcam_app::CameraSourceInfo> sources;
-            if (!discover_camera_sources(sources)) {
-                return 2;
-            }
-
             if (operation == "get") {
+                std::vector<wcam_app::CameraSourceInfo> sources;
+                if (!discover_camera_sources(sources)) {
+                    return 2;
+                }
                 actions.push_back(list_camera_sources(sources));
             } else {
-                if (sources.empty()) {
-                    return print_error(
-                        "No camera input sources were found. Run '--input get' "
-                        "to inspect available sources.");
+                if (preview_index.has_value()) {
+                    return print_error("Only one '--input set <INDEX>' is allowed.");
                 }
-                if (selected_index >= sources.size()) {
-                    return print_error(
-                        "Input index '" + requested_index
-                        + "' is not in the current camera list. Run '--input get'.");
-                }
-
-                actions.emplace_back(
-                    "Would select camera input " + requested_index + ": "
-                    + describe_camera_source(sources[selected_index])
-                    + " (preview not implemented yet).");
+                preview_index = selected_index;
             }
         } else if (argument == "--resolution") {
             if (i + 1 >= argc || argv[i + 1][0] == '-') {
@@ -239,6 +240,15 @@ int main(int argc, char* argv[])
         } else {
             return print_error("Unknown option '" + argument + "'.");
         }
+    }
+
+    if (preview_index.has_value()) {
+        if (!actions.empty()) {
+            return print_error(
+                "'--input set' starts a live preview and cannot be combined "
+                "with action-only options.");
+        }
+        return start_preview(*preview_index);
     }
 
     for (const std::string& action : actions) {

@@ -45,7 +45,7 @@ it points to `make setup`. For a Debug build, run `make build BUILD_TYPE=Debug`.
 
 ## Command-line options
 
-The prototype accepts these options:
+The app accepts these options:
 
 ```bash
 ./build/wcam_app --help
@@ -57,17 +57,18 @@ The prototype accepts these options:
 ```
 
 `--input get` lists video sources discovered by GStreamer. Use the 1-based
-number from that list with `--input set`; the displayed `/dev/videoN` path, if
-available, is diagnostic information, not the selector. The first discovered
-source will be the default when preview is implemented. List order can change
-when devices are connected or removed.
+number from that list with `--input set` to start a preview; the displayed
+`/dev/videoN` path, if available, is diagnostic information, not the selector.
+With no options, the first discovered source is previewed. List order can
+change when devices are connected or removed.
 
 Use `--resolution get` to list modes or `--resolution set WIDTHxHEIGHT` to
 request one. Both lowercase `x` and uppercase `X` are accepted.
 The simulated resolution list contains 320x240 and 640x480; it is not queried
-from the camera. With no options, the app reports that it would start a normal
-preview using the camera's default settings. These commands currently report
-the intended actions only; they do not capture or process video.
+from the camera, and set requests are not applied. The preview uses the
+camera's default format and displays it in a native video window. Resolution
+changes, scaling, color inversion, flipping, and H.264 output are not
+implemented yet. Press Ctrl+C to stop the preview.
 
 Remove compiled outputs with:
 
@@ -83,12 +84,14 @@ Run the CLI integration tests with:
 make test
 ```
 
-`make test` builds the app first, then checks help output, simulated resolution
-listing, a valid resolution request, uppercase `X`, and rejection of an
-unsupported resolution.
+`make test` builds the app first, then checks help output, camera-source
+listing and invalid selections, simulated resolution listing, valid resolution
+requests, uppercase `X`, and rejection of unsupported resolutions. Starting a
+real preview requires a connected camera and display, so verify that manually
+with `./build/wcam_app` or `./build/wcam_app --input set 1`.
 
 ## Current status
 
-The repository currently contains the build scaffold and a CLI prototype that
-reports intended actions. Camera capture and video processing are not
-implemented yet.
+The app can discover camera sources and display a live preview from the first
+source or a selected index. Resolution changes, scaling, color inversion,
+flipping, and H.264 output are not implemented yet.

@@ -588,9 +588,11 @@ until these points are clarified.
   prototype uses `--input get` and `--input set INDEX`, `--resolution get`
   and `--resolution set WIDTHxHEIGHT`,
   `--flip-vertically`, `--flip-horizontally`, and `--invert`. Camera inputs
-  are discovered through GStreamer, and the first discovered source is the
-  default for preview. Resolution reporting is simulated for 320x240 and
-  640x480.
+  are discovered through GStreamer; `--input set INDEX` starts a preview, and
+  the first discovered source is used by default. Resolution reporting is
+  simulated for 320x240 and 640x480. The basic preview is implemented, while
+  scaling, inversion, flips, resolution changes, and H.264 output remain
+  unimplemented.
 - An explicit `make setup` command for installing Linux dependencies;
   `make build` will not install packages automatically.
 
