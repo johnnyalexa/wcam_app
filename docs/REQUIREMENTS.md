@@ -582,16 +582,18 @@ until these points are clarified.
 **Current project choices, not additional challenge requirements**
 
 - C++17.
-- CMake as the build system.
+- CMake as the build system, with a Makefile front-end for common commands.
 - GStreamer for the video pipeline.
 - A command-line interface for configuring runs and test cases.
+- An explicit `make setup` command for installing Linux dependencies;
+  `make build` will not install packages automatically.
 
 ## Deliverables
 
 | ID | Deliverable | Current interpretation | Dependencies |
 |---|---|---|---|
 | D-01 | Source code | Sources in the project repository; C++17 is the current language choice. | Compiled-language toolchain. |
-| D-02 | Build system | Provide a build system; CMake is the current choice. | CMake and a C++ compiler. |
+| D-02 | Build system | CMake builds the app; the Makefile provides `setup` and is intended to provide build/test commands. | CMake, Make, and a C++ compiler. |
 | D-03 | README | Include compiling instructions. | Verified build instructions. |
 
 ## Dependency relationships

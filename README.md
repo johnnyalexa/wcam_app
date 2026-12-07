@@ -1,0 +1,56 @@
+# wcam_app
+
+wcam_app is a C++17 real-time video processing application for Linux. It is
+initially being developed and validated under WSL2 with a V4L2 camera.
+
+## Planned functionality
+
+The first release is intended to capture a live camera stream, scale it,
+invert its colors, flip it, encode it as H.264, and display the processed
+video while preserving the input frame rate as much as possible.
+
+This initial project scaffold does not yet implement those features.
+
+## Dependencies
+
+- Ubuntu 20.04 or a compatible Linux distribution
+- CMake 3.16 or newer
+- A C++17 compiler such as GCC or Clang
+- GStreamer 1.x development packages and runtime plugins
+- pkg-config, Make, and V4L2 utilities
+
+On Ubuntu or Debian, install the build and runtime dependencies with:
+
+```bash
+make setup
+```
+
+This explicitly runs `apt-get update` and installs the required packages with
+administrator permission. The build will not install packages automatically.
+
+## Building
+
+Run CMake from the project root:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/wcam_app
+```
+
+For a Debug build, replace `Release` with `Debug`.
+
+Tests are reserved for future implementation:
+
+```bash
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build
+```
+
+## Current status
+
+The repository currently contains the build scaffold, a minimal GStreamer
+initialization executable, project documentation, and reserved directories
+for future tests, benchmarks, and automation scripts. Camera capture and
+video processing are not implemented yet.
