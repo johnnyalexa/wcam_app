@@ -584,7 +584,11 @@ until these points are clarified.
 - C++17.
 - CMake as the build system, with a Makefile front-end for common commands.
 - GStreamer for the video pipeline.
-- A command-line interface for configuring runs and test cases.
+- A command-line interface for configuring runs and test cases. The current
+  prototype uses `--resolution get` and `--resolution set WIDTHxHEIGHT`,
+  `--flip-vertically`, `--flip-horizontally`, and `--invert`; no options means
+  the camera's default preview settings. Resolution reporting is simulated for
+  320x240 and 640x480.
 - An explicit `make setup` command for installing Linux dependencies;
   `make build` will not install packages automatically.
 

@@ -555,3 +555,13 @@ be overridden when invoking Make. The test targets remain future work.
 Added `make clean` to remove compiled outputs through CMake while preserving
 the configured build directory. It reports when there is no configured build
 to clean.
+
+### 2026-12-07 — Added CLI action-reporting prototype
+
+Added help, simulated resolution get/set, vertical and horizontal flip, and
+color inversion options. With no options, the app reports the intended normal
+preview using the camera's default settings. The CLI reports actions only;
+camera capture and video processing are not implemented.
+
+Resolution commands require a `get` or `set` subcommand. Both uppercase `X`
+and lowercase `x` are accepted in a resolution value.

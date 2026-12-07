@@ -40,6 +40,24 @@ make build
 The build target does not install packages. If a required dependency is missing,
 it points to `make setup`. For a Debug build, run `make build BUILD_TYPE=Debug`.
 
+## Command-line options
+
+The prototype accepts these options:
+
+```bash
+./build/wcam_app --help
+./build/wcam_app --resolution get
+./build/wcam_app --resolution set 640x480
+./build/wcam_app --flip-vertically --flip-horizontally --invert
+```
+
+Use `--resolution get` to list modes or `--resolution set WIDTHxHEIGHT` to
+request one. Both lowercase `x` and uppercase `X` are accepted.
+The simulated resolution list contains 320x240 and 640x480; it is not queried
+from the camera. With no options, the app reports that it would start a normal
+preview using the camera's default settings. These commands currently report
+the intended actions only; they do not capture or process video.
+
 Remove compiled outputs with:
 
 ```bash
@@ -58,7 +76,6 @@ ctest --test-dir build
 
 ## Current status
 
-The repository currently contains the build scaffold, a minimal GStreamer
-initialization executable, project documentation, and reserved directories
-for future tests, benchmarks, and automation scripts. Camera capture and
-video processing are not implemented yet.
+The repository currently contains the build scaffold and a CLI prototype that
+reports intended actions. Camera capture and video processing are not
+implemented yet.

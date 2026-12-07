@@ -6,8 +6,8 @@ share it with WSL, where Linux exposes it as a V4L2 camera device. The app
 will use GStreamer to read and display the video.
 
 The same executable can be started with different arguments for normal
-preview, scaling, color inversion, or horizontal and vertical flip tests.
-The exact option names and defaults are still to be decided.
+preview, resolution selection, color inversion, or horizontal and vertical
+flip tests. With no arguments, it uses the camera's default settings.
 
 ```mermaid
 flowchart LR
@@ -27,7 +27,23 @@ the processed frames? Native display is part of the first release; browser
 delivery is future work.
 
 This diagram describes the intended design, not the current implementation.
-Today, `main.cpp` only initializes GStreamer and prints its version.
+Today, `main.cpp` parses options and prints the actions they request. It does
+not open the camera or process video.
+
+## Command-line options
+
+- `--help` prints usage.
+- `--resolution get` lists the simulated modes 320x240 and 640x480.
+- `--resolution set WIDTHxHEIGHT` reports the requested mode if it is one of
+  those two sizes. Either lowercase `x` or uppercase `X` is accepted. The list
+  is hard-coded; camera capabilities are not queried.
+- `--flip-vertically`, `--flip-horizontally`, and `--invert` report the
+  requested transformations. They can be combined.
+- With no options, the app reports that it would start a normal preview using
+  the camera's default settings.
+
+These options only report intent for now. They do not create a GStreamer
+pipeline or apply camera settings and transformations.
 
 ## Building and testing
 
