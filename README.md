@@ -149,9 +149,9 @@ app and checks frames arriving at an appsink. It verifies the scaled image
 is centered at the 352x264 geometry requested by `+` by comparing checkerboard
 pixels, returns to the original size with `-`, and remains inside a fixed
 320x240 preview area. It verifies black borders and inversion pixels, and
-checks that frames continue after live transform toggles. It does not compare
-pixel values to verify flip behavior. Starting a real preview still requires
-a connected camera and display, so verify the controls manually, for example:
+checks pixel-level horizontal and vertical flipping with inversion both off
+and on. Starting a real preview still requires a connected camera and display,
+so verify the controls manually, for example:
 
 ```bash
 ./build/wcam_app --input set 1 --resolution set 640x480 \

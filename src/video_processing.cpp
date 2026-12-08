@@ -338,9 +338,6 @@ bool wcam_app::append_preview_processing_chain(
         return true;
     };
 
-    if (elements.flip != nullptr && !link_next(elements.flip, "videoflip")) {
-        return false;
-    }
     if (interactive_inversion) {
         if (!link_next(
                 inversion_input_converter_element,
@@ -414,6 +411,9 @@ bool wcam_app::append_preview_processing_chain(
         tail = elements.viewport_compositor;
     }
 
+    if (elements.flip != nullptr && !link_next(elements.flip, "videoflip")) {
+        return false;
+    }
     if (!link_next(elements.scale_caps_filter, "the output viewport capsfilter")
         || !link_next(output_converter_element, "the output videoconvert")
         || !link_next(output, "the video sink")) {

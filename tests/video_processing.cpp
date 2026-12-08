@@ -166,6 +166,289 @@ bool check_center_pixel(
     return false;
 }
 
+bool read_pixel_pair(
+    GstAppSink* sink,
+    int first_x,
+    int first_y,
+    int second_x,
+    int second_y,
+    Rgb& first,
+    Rgb& second,
+    std::string& error)
+{
+    const gint64 deadline = g_get_monotonic_time() + 3 * G_USEC_PER_SEC;
+    while (g_get_monotonic_time() < deadline) {
+        const gint64 remaining = deadline - g_get_monotonic_time();
+        SampleHandle sample(gst_app_sink_try_pull_sample(
+            sink,
+            static_cast<GstClockTime>(remaining) * GST_USECOND));
+        if (!sample) {
+            break;
+        }
+        if (!read_pixel(sample.get(), first_x, first_y, first, error)
+            || !read_pixel(sample.get(), second_x, second_y, second, error)) {
+            return false;
+        }
+        if (color_distance(first, second) >= 100) {
+            return true;
+        }
+    }
+
+    error = "Could not capture an asymmetric frame for the flip check.";
+    return false;
+}
+
+bool check_pixel_matches(
+    GstAppSink* sink,
+    int x,
+    int y,
+    const Rgb& expected,
+    std::string& error)
+{
+    const gint64 deadline = g_get_monotonic_time() + 3 * G_USEC_PER_SEC;
+    Rgb last_actual{};
+    bool received_sample = false;
+    while (g_get_monotonic_time() < deadline) {
+        const gint64 remaining = deadline - g_get_monotonic_time();
+        SampleHandle sample(gst_app_sink_try_pull_sample(
+            sink,
+            static_cast<GstClockTime>(remaining) * GST_USECOND));
+        if (!sample) {
+            break;
+        }
+
+        received_sample = true;
+        if (!read_pixel(sample.get(), x, y, last_actual, error)) {
+            return false;
+        }
+        if (color_distance(last_actual, expected) <= 30) {
+            return true;
+        }
+    }
+
+    if (!received_sample) {
+        error = "No frame reached the appsink while waiting for the flipped pixel.";
+        return false;
+    }
+
+    error = "Flipped pixel mismatch at (" + std::to_string(x) + ","
+        + std::to_string(y) + "): expected "
+        + std::to_string(expected[0]) + "," + std::to_string(expected[1]) + ","
+        + std::to_string(expected[2]) + "; got "
+        + std::to_string(last_actual[0]) + ","
+        + std::to_string(last_actual[1]) + ","
+        + std::to_string(last_actual[2]) + ".";
+    return false;
+}
+
+bool check_sample_dimensions(
+    GstAppSink* sink,
+    int expected_width,
+    int expected_height,
+    std::string& error);
+
+bool run_live_flip_inversion_checks(std::string& error)
+{
+    PipelineHandle pipeline(gst_pipeline_new("video-flip-inversion-test"));
+    GstElement* source = gst_element_factory_make("videotestsrc", "flip-source");
+    GstElement* input_caps_filter =
+        gst_element_factory_make("capsfilter", "flip-input-caps");
+    GstElement* input_converter =
+        gst_element_factory_make("videoconvert", "flip-input-converter");
+    GstElement* sink_element = gst_element_factory_make("appsink", "flip-sink");
+    if (!pipeline || source == nullptr || input_caps_filter == nullptr
+        || input_converter == nullptr || sink_element == nullptr) {
+        error = "Could not create the flip/inversion test pipeline.";
+        if (source != nullptr) {
+            gst_object_unref(source);
+        }
+        if (input_caps_filter != nullptr) {
+            gst_object_unref(input_caps_filter);
+        }
+        if (input_converter != nullptr) {
+            gst_object_unref(input_converter);
+        }
+        if (sink_element != nullptr) {
+            gst_object_unref(sink_element);
+        }
+        return false;
+    }
+
+    GstCaps* input_caps = gst_caps_new_simple(
+        "video/x-raw",
+        "width",
+        G_TYPE_INT,
+        320,
+        "height",
+        G_TYPE_INT,
+        240,
+        "framerate",
+        GST_TYPE_FRACTION,
+        30,
+        1,
+        nullptr);
+    GstCaps* sink_caps = gst_caps_new_simple(
+        "video/x-raw",
+        "format",
+        G_TYPE_STRING,
+        "RGBA",
+        "width",
+        G_TYPE_INT,
+        320,
+        "height",
+        G_TYPE_INT,
+        240,
+        nullptr);
+    if (input_caps == nullptr || sink_caps == nullptr) {
+        if (input_caps != nullptr) {
+            gst_caps_unref(input_caps);
+        }
+        if (sink_caps != nullptr) {
+            gst_caps_unref(sink_caps);
+        }
+        error = "Could not create caps for the flip/inversion test pipeline.";
+        gst_object_unref(source);
+        gst_object_unref(input_caps_filter);
+        gst_object_unref(input_converter);
+        gst_object_unref(sink_element);
+        return false;
+    }
+
+    g_object_set(input_caps_filter, "caps", input_caps, nullptr);
+    g_object_set(sink_element, "caps", sink_caps, nullptr);
+    gst_caps_unref(input_caps);
+    gst_caps_unref(sink_caps);
+    g_object_set(source, "pattern", 0, "is-live", TRUE, nullptr);
+    g_object_set(
+        sink_element,
+        "sync",
+        FALSE,
+        "max-buffers",
+        4,
+        "drop",
+        TRUE,
+        nullptr);
+    gst_bin_add_many(
+        GST_BIN(pipeline.get()),
+        source,
+        input_caps_filter,
+        input_converter,
+        sink_element,
+        nullptr);
+    if (!gst_element_link_many(
+            source,
+            input_caps_filter,
+            input_converter,
+            nullptr)) {
+        error = "Could not link the flip/inversion test source.";
+        return false;
+    }
+
+    wcam_app::PreviewProcessingElements processing;
+    if (!wcam_app::append_preview_processing_chain(
+            GST_BIN(pipeline.get()),
+            input_converter,
+            sink_element,
+            {},
+            true,
+            processing,
+            error)) {
+        return false;
+    }
+    if (!processing.flip_available) {
+        return true;
+    }
+    if (gst_element_set_state(pipeline.get(), GST_STATE_PLAYING)
+        == GST_STATE_CHANGE_FAILURE) {
+        error = "Could not start the flip/inversion test pipeline.";
+        return false;
+    }
+
+    GstAppSink* sink = GST_APP_SINK(sink_element);
+    if (!check_sample_dimensions(sink, 320, 240, error)) {
+        return false;
+    }
+
+    std::string status;
+    Rgb left{};
+    Rgb right{};
+    if (!read_pixel_pair(sink, 20, 120, 299, 120, left, right, error)) {
+        return false;
+    }
+    if (!wcam_app::toggle_horizontal_flip(processing, status)
+        || !check_pixel_matches(sink, 20, 120, right, error)
+        || !wcam_app::toggle_horizontal_flip(processing, status)
+        || !check_pixel_matches(sink, 20, 120, left, error)) {
+        if (error.empty()) {
+            error = status;
+        }
+        return false;
+    }
+
+    Rgb top{};
+    Rgb bottom{};
+    if (!read_pixel_pair(sink, 160, 20, 160, 219, top, bottom, error)) {
+        return false;
+    }
+    if (!wcam_app::toggle_vertical_flip(processing, status)
+        || !check_pixel_matches(sink, 160, 20, bottom, error)
+        || !wcam_app::toggle_vertical_flip(processing, status)
+        || !check_pixel_matches(sink, 160, 20, top, error)) {
+        if (error.empty()) {
+            error = status;
+        }
+        return false;
+    }
+
+    if (!processing.inversion_available) {
+        return true;
+    }
+    const Rgb inverted_left{
+        static_cast<guint8>(255U - left[0]),
+        static_cast<guint8>(255U - left[1]),
+        static_cast<guint8>(255U - left[2])};
+    const Rgb inverted_right{
+        static_cast<guint8>(255U - right[0]),
+        static_cast<guint8>(255U - right[1]),
+        static_cast<guint8>(255U - right[2])};
+    const Rgb inverted_top{
+        static_cast<guint8>(255U - top[0]),
+        static_cast<guint8>(255U - top[1]),
+        static_cast<guint8>(255U - top[2])};
+    const Rgb inverted_bottom{
+        static_cast<guint8>(255U - bottom[0]),
+        static_cast<guint8>(255U - bottom[1]),
+        static_cast<guint8>(255U - bottom[2])};
+    if (!wcam_app::toggle_color_inversion(processing, status)
+        || !check_pixel_matches(sink, 20, 120, inverted_left, error)
+        || !check_pixel_matches(sink, 299, 120, inverted_right, error)
+        || !check_pixel_matches(sink, 160, 20, inverted_top, error)
+        || !check_pixel_matches(sink, 160, 219, inverted_bottom, error)) {
+        if (error.empty()) {
+            error = status;
+        }
+        return false;
+    }
+
+    if (!read_pixel_pair(sink, 20, 120, 299, 120, left, right, error)
+        || !wcam_app::toggle_horizontal_flip(processing, status)
+        || !check_pixel_matches(sink, 20, 120, right, error)
+        || !wcam_app::toggle_horizontal_flip(processing, status)
+        || !check_pixel_matches(sink, 20, 120, left, error)
+        || !read_pixel_pair(sink, 160, 20, 160, 219, top, bottom, error)
+        || !wcam_app::toggle_vertical_flip(processing, status)
+        || !check_pixel_matches(sink, 160, 20, bottom, error)
+        || !wcam_app::toggle_vertical_flip(processing, status)
+        || !check_pixel_matches(sink, 160, 20, top, error)) {
+        if (error.empty()) {
+            error = status;
+        }
+        return false;
+    }
+
+    return true;
+}
+
 bool check_sample_dimensions(
     GstAppSink* sink,
     int expected_width,
@@ -691,6 +974,7 @@ int main(int argc, char* argv[])
             std::cerr << error << '\n';
             return 1;
         }
+
         if (!wcam_app::toggle_color_inversion(processing, status)) {
             std::cerr << status << '\n';
             return 1;
@@ -699,9 +983,15 @@ int main(int argc, char* argv[])
             std::cerr << error << '\n';
             return 1;
         }
+
     }
     if (!check_sample_dimensions(sink, 320, 240, error)) {
         std::cerr << "After transform toggles: " << error << '\n';
+        return 1;
+    }
+
+    if (!run_live_flip_inversion_checks(error)) {
+        std::cerr << error << '\n';
         return 1;
     }
 

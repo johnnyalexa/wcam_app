@@ -378,8 +378,10 @@ independent flips through GStreamer's `videoflip` element. The options can be
 combined; requesting both produces a 180-degree rotation.
 
 **Validation evidence:** The user reports that the separate horizontal and
-vertical GStreamer camera-preview commands worked. Validation of the
-transformed wcam_app preview remains outstanding.
+vertical GStreamer camera-preview commands worked. The synthetic processing
+integration test now checks the output pixels for both flip directions with
+inversion disabled and enabled. Live camera validation of these combined
+controls remains outstanding.
 
 </details>
 

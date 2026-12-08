@@ -90,7 +90,9 @@ Interactive `+`/`-` updates the compositor pad geometry by reciprocal 10%
 steps, preserving aspect ratio and rounding dimensions to the nearest even
 number. The scale factor is bounded from 25% to 400%. This changes image size
 within the preview, not camera capture resolution. When multiple transforms
-are requested, the flip stage precedes inversion and scaling.
+are requested, the flip stage follows inversion and the viewport compositor.
+This keeps flipping effective whichever inversion branch is selected and
+preserves the fixed preview dimensions.
 
 To avoid the OpenGL/Zink initialization errors seen in WSLg, the app prefers
 `ximagesink` when `DISPLAY` is set, and `waylandsink` when only
