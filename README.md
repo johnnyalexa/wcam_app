@@ -71,8 +71,9 @@ make detach-camera BUSID=3-2
 
 If the webcam is not shared yet, attaching it may display a Windows
 administrator prompt to allow USBIPD-WIN to share it. The WSL helper also
-loads the UVC driver, starts udev if needed, and applies video-device
-permissions so GStreamer can discover the camera.
+loads the UVC driver, starts udev if needed, waits up to three seconds for a
+V4L2 device node to appear, and applies video-device permissions so GStreamer
+can discover the camera.
 
 To pass a BUSID directly to the PowerShell script, use:
 
@@ -182,7 +183,8 @@ Remove compiled outputs with:
 make clean
 ```
 
-This keeps the CMake configuration so the next build can reuse it.
+This removes the build directory, including its CMake cache, so the next build
+configures from scratch.
 
 Run the CLI integration tests with:
 

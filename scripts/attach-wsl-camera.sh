@@ -21,7 +21,6 @@ powershell_args=(-NoProfile -ExecutionPolicy Bypass -File "$windows_script")
 if [[ -n "${CAMERA_BUSID:-}" ]]; then
     powershell_args+=(-BusId "$CAMERA_BUSID")
 fi
-powershell.exe "${powershell_args[@]}" "$@"
 
 command -v modprobe >/dev/null 2>&1 || {
     printf 'modprobe is unavailable; cannot initialize the webcam driver.\n' >&2
@@ -44,9 +43,31 @@ if [[ -z "$udevd_path" ]]; then
     exit 1
 fi
 
-sudo -A modprobe uvcvideo
+run_privileged()
+{
+    if ((EUID == 0)); then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+if ((EUID != 0)); then
+    command -v sudo >/dev/null 2>&1 || {
+        printf 'sudo is required to initialize the webcam driver and permissions.\n' >&2
+        exit 1
+    }
+    if ! sudo -v; then
+        printf 'Could not obtain administrator privileges for webcam setup.\n' >&2
+        exit 1
+    fi
+fi
+
+powershell.exe "${powershell_args[@]}" "$@"
+
+run_privileged modprobe uvcvideo
 if [[ ! -S /run/udev/control ]]; then
-    sudo -A "$udevd_path" --daemon
+    run_privileged "$udevd_path" --daemon
 fi
 
 for attempt in {1..20}; do
@@ -58,17 +79,22 @@ if [[ ! -S /run/udev/control ]]; then
     exit 1
 fi
 
-sudo -A udevadm trigger --action=add --subsystem-match=video4linux
-sudo -A udevadm settle
+run_privileged udevadm trigger --action=add --subsystem-match=video4linux
+run_privileged udevadm settle
 
-shopt -s nullglob
-video_devices=(/dev/video*)
-shopt -u nullglob
+video_devices=()
+for attempt in {1..30}; do
+    shopt -s nullglob
+    video_devices=(/dev/video*)
+    shopt -u nullglob
+    ((${#video_devices[@]} > 0)) && break
+    sleep 0.1
+done
 if ((${#video_devices[@]} == 0)); then
-    printf 'No V4L2 camera devices appeared after attachment. Check that the selected USB device is a webcam.\n' >&2
+    printf 'No V4L2 camera device appeared within 3 seconds after attachment. Check that the selected USB device is a webcam.\n' >&2
     exit 1
 fi
 
-sudo -A chgrp video "${video_devices[@]}"
-sudo -A chmod 660 "${video_devices[@]}"
+run_privileged chgrp video "${video_devices[@]}"
+run_privileged chmod 660 "${video_devices[@]}"
 printf 'Camera driver and video-device permissions are ready for this WSL session.\n'

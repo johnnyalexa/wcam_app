@@ -25,10 +25,17 @@ build:
 	cmake --build $(BUILD_DIR) --parallel
 
 clean:
-	@if [ -f "$(BUILD_DIR)/CMakeCache.txt" ]; then \
-		cmake --build "$(BUILD_DIR)" --target clean; \
+	@project_dir=$$(pwd -P); \
+	build_dir=$$(realpath -m -- "$(BUILD_DIR)"); \
+	case "$$build_dir" in \
+		"$$project_dir"/*) ;; \
+		*) printf 'Refusing to clean build directory outside the project: %s\n' "$(BUILD_DIR)" >&2; exit 1 ;; \
+	esac; \
+	if [ -d "$$build_dir" ]; then \
+		cmake -E remove_directory "$$build_dir"; \
+		printf 'Removed build directory %s.\n' "$(BUILD_DIR)"; \
 	else \
-		printf 'No configured build at %s; nothing to clean.\n' "$(BUILD_DIR)"; \
+		printf 'No build directory at %s; nothing to clean.\n' "$(BUILD_DIR)"; \
 	fi
 
 test: build
