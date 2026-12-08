@@ -35,13 +35,14 @@ using PipelineHandle = std::unique_ptr<GstElement, PipelineDeleter>;
 using SampleHandle = std::unique_ptr<GstSample, SampleDeleter>;
 using Rgb = std::array<guint8, 3>;
 
-void capture_stream_thread(
-    GstElement*,
-    GstBuffer*,
+GstPadProbeReturn capture_stream_thread(
+    GstPad*,
+    GstPadProbeInfo*,
     gpointer thread_data)
 {
     auto* thread = static_cast<std::atomic<GThread*>*>(thread_data);
     thread->store(g_thread_self(), std::memory_order_relaxed);
+    return GST_PAD_PROBE_OK;
 }
 
 bool read_pixel(
@@ -642,6 +643,8 @@ bool check_centered_black_borders(
 int main(int argc, char* argv[])
 {
     gst_init(&argc, &argv);
+    std::atomic<GThread*> encoder_thread{nullptr};
+    std::atomic<GThread*> decoder_thread{nullptr};
     PipelineHandle pipeline(gst_pipeline_new("video-processing-test"));
     if (!pipeline) {
         std::cerr << "Could not create the test pipeline.\n";
@@ -742,36 +745,51 @@ int main(int argc, char* argv[])
         std::cerr << error << '\n';
         return 1;
     }
-    std::atomic<GThread*> encoder_thread{nullptr};
-    std::atomic<GThread*> decoder_thread{nullptr};
-    GstElement* encoder_placeholder =
-        gst_bin_get_by_name(bin, "encoder-placeholder");
-    GstElement* decoder_placeholder =
-        gst_bin_get_by_name(bin, "decoder-placeholder");
-    if (encoder_placeholder == nullptr || decoder_placeholder == nullptr) {
-        std::cerr << "The raw-frame codec placeholders are missing.\n";
-        if (encoder_placeholder != nullptr) {
-            gst_object_unref(encoder_placeholder);
+    GstElement* encoder = gst_bin_get_by_name(bin, "h264-encoder");
+    GstElement* decoder = gst_bin_get_by_name(bin, "h264-decoder");
+    GstPad* encoder_sink = encoder != nullptr
+        ? gst_element_get_static_pad(encoder, "sink")
+        : nullptr;
+    GstPad* decoder_sink = decoder != nullptr
+        ? gst_element_get_static_pad(decoder, "sink")
+        : nullptr;
+    if (encoder == nullptr || decoder == nullptr
+        || encoder_sink == nullptr || decoder_sink == nullptr) {
+        std::cerr << "The H.264 encoder or decoder is missing a sink pad.\n";
+        if (encoder_sink != nullptr) {
+            gst_object_unref(encoder_sink);
         }
-        if (decoder_placeholder != nullptr) {
-            gst_object_unref(decoder_placeholder);
+        if (decoder_sink != nullptr) {
+            gst_object_unref(decoder_sink);
+        }
+        if (encoder != nullptr) {
+            gst_object_unref(encoder);
+        }
+        if (decoder != nullptr) {
+            gst_object_unref(decoder);
         }
         return 1;
     }
-    g_object_set(encoder_placeholder, "signal-handoffs", TRUE, nullptr);
-    g_object_set(decoder_placeholder, "signal-handoffs", TRUE, nullptr);
-    g_signal_connect(
-        encoder_placeholder,
-        "handoff",
-        G_CALLBACK(capture_stream_thread),
-        &encoder_thread);
-    g_signal_connect(
-        decoder_placeholder,
-        "handoff",
-        G_CALLBACK(capture_stream_thread),
-        &decoder_thread);
-    gst_object_unref(encoder_placeholder);
-    gst_object_unref(decoder_placeholder);
+    const gulong encoder_probe = gst_pad_add_probe(
+        encoder_sink,
+        GST_PAD_PROBE_TYPE_BUFFER,
+        capture_stream_thread,
+        &encoder_thread,
+        nullptr);
+    const gulong decoder_probe = gst_pad_add_probe(
+        decoder_sink,
+        GST_PAD_PROBE_TYPE_BUFFER,
+        capture_stream_thread,
+        &decoder_thread,
+        nullptr);
+    gst_object_unref(encoder_sink);
+    gst_object_unref(decoder_sink);
+    gst_object_unref(encoder);
+    gst_object_unref(decoder);
+    if (encoder_probe == 0 || decoder_probe == 0) {
+        std::cerr << "Could not observe the H.264 encoder/decoder threads.\n";
+        return 1;
+    }
 
     GstElementFactory* inverter_factory =
         gst_element_factory_find("frei0r-filter-invert0r");
@@ -801,8 +819,34 @@ int main(int argc, char* argv[])
         decoder_thread.load(std::memory_order_relaxed);
     if (encoder_stream_thread == nullptr || decoder_stream_thread == nullptr
         || encoder_stream_thread == decoder_stream_thread) {
-        std::cerr << "The encoder and decoder placeholders did not run in "
+        std::cerr << "The H.264 encoder and decoder did not run in "
             "separate GStreamer queue threads.\n";
+        return 1;
+    }
+    GstElement* h264_decoder = gst_bin_get_by_name(bin, "h264-decoder");
+    GstPad* h264_input = h264_decoder != nullptr
+        ? gst_element_get_static_pad(h264_decoder, "sink")
+        : nullptr;
+    GstCaps* encoded_caps = h264_input != nullptr
+        ? gst_pad_get_current_caps(h264_input)
+        : nullptr;
+    const GstStructure* encoded_structure = encoded_caps != nullptr
+        && gst_caps_get_size(encoded_caps) > 0
+        ? gst_caps_get_structure(encoded_caps, 0)
+        : nullptr;
+    const bool encoded_as_h264 = encoded_structure != nullptr
+        && gst_structure_has_name(encoded_structure, "video/x-h264");
+    if (encoded_caps != nullptr) {
+        gst_caps_unref(encoded_caps);
+    }
+    if (h264_input != nullptr) {
+        gst_object_unref(h264_input);
+    }
+    if (h264_decoder != nullptr) {
+        gst_object_unref(h264_decoder);
+    }
+    if (!encoded_as_h264) {
+        std::cerr << "The decoder did not receive negotiated H.264 video.\n";
         return 1;
     }
     SampleHandle original_sample(gst_app_sink_try_pull_sample(

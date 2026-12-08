@@ -12,7 +12,9 @@ video while preserving the input frame rate as much as possible.
 The app currently discovers cameras, displays a live preview, and can request
 a capture size supported by the selected camera. Horizontal and vertical
 flips and color inversion can be applied to the live preview. Output frames
-can also be scaled interactively. H.264 output is still planned.
+can also be scaled interactively. The processed frames are encoded as H.264
+and decoded again for local display; the encoded stream is not currently saved
+or sent to another consumer.
 
 ## Dependencies
 
@@ -20,6 +22,8 @@ can also be scaled interactively. H.264 output is still planned.
 - CMake 3.16 or newer
 - A C++17 compiler such as GCC or Clang
 - GStreamer 1.x development packages and runtime plugins
+- H.264 runtime plugins: `x264enc`, `h264parse`, and `avdec_h264` (installed
+  by `make setup`)
 - pkg-config, Make, and V4L2 utilities
 
 On Ubuntu or Debian, install the build and runtime dependencies with:
@@ -131,10 +135,11 @@ preview interactively:
 
 Keep the terminal focused while typing controls. `Ctrl+C` remains available.
 If stdin is not a terminal, only startup options and Ctrl+C are available.
-The raw-frame path currently passes through two `identity` placeholders
-separated by GStreamer queues before reaching the sink. These queues establish
-separate streaming threads for the future encoder and decoder stages; they do
-not encode or decode video. H.264 output is not implemented yet.
+After the transforms, raw frames pass through `x264enc` and `h264parse`, then
+`avdec_h264` decodes them back to raw frames for the screen sink. GStreamer
+queues put the encoder and decoder on separate streaming threads. The H.264
+bitstream is currently internal to the preview pipeline; it is not saved or
+streamed elsewhere.
 
 Remove compiled outputs with:
 
@@ -158,7 +163,8 @@ is centered at the 352x264 geometry requested by `+` by comparing checkerboard
 pixels, returns to the original size with `-`, and remains inside a fixed
 320x240 preview area. It verifies black borders and inversion pixels, and
 checks pixel-level horizontal and vertical flipping with inversion both off
-and on.
+and on. It also checks that the decoder receives negotiated H.264 caps and
+that the encoder and decoder run on separate GStreamer queue threads.
 
 The `interactive_controls` shell test starts the real preview at 640x480 in a
 pseudo terminal, sends the controls, and checks their console messages. It
@@ -188,5 +194,5 @@ The app can discover camera sources and display a live preview from the first
 source or a selected index. It can query and request capture modes supported
 by the selected camera. It can also scale the output frames interactively,
 invert colors, and flip the preview horizontally and/or vertically. H.264
-encoding and decoding are not implemented yet; queue-separated pass-through
-placeholders currently preserve the raw frames before display.
+encoding and decoding are enabled before local display. The encoded stream is
+not yet exposed as a file or network output.

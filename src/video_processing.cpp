@@ -285,36 +285,60 @@ bool wcam_app::append_preview_processing_chain(
     g_object_set(scale_caps_filter.get(), "caps", raw_video_caps, nullptr);
     gst_caps_unref(raw_video_caps);
 
-    ElementHandle output_converter(
-        gst_element_factory_make("videoconvert", "output-converter"));
-    if (!output_converter) {
-        error = "GStreamer could not create the output 'videoconvert' element.";
+    ElementHandle encoder_input_converter(
+        gst_element_factory_make("videoconvert", "encoder-input-converter"));
+    if (!encoder_input_converter) {
+        error = "GStreamer could not create the encoder input 'videoconvert' "
+            "element.";
         return false;
     }
 
     ElementHandle encoder_queue(
         gst_element_factory_make("queue", "pre-encoder-queue"));
-    ElementHandle encoder_placeholder(
-        gst_element_factory_make("identity", "encoder-placeholder"));
+    ElementHandle encoder(gst_element_factory_make("x264enc", "h264-encoder"));
+    if (!encoder) {
+        error = "GStreamer could not create the 'x264enc' element. Install "
+            "'gstreamer1.0-plugins-ugly' (run 'make setup').";
+        return false;
+    }
+    gst_util_set_object_arg(G_OBJECT(encoder.get()), "speed-preset", "ultrafast");
+    gst_util_set_object_arg(G_OBJECT(encoder.get()), "tune", "zerolatency");
+    g_object_set(encoder.get(), "bitrate", 2000u, nullptr);
+
+    ElementHandle parser(gst_element_factory_make("h264parse", "h264-parser"));
+    if (!parser) {
+        error = "GStreamer could not create the 'h264parse' element. Install "
+            "'gstreamer1.0-plugins-bad' (run 'make setup').";
+        return false;
+    }
+    ElementHandle decoder(
+        gst_element_factory_make("avdec_h264", "h264-decoder"));
+    if (!decoder) {
+        error = "GStreamer could not create the 'avdec_h264' element. Install "
+            "'gstreamer1.0-libav' (run 'make setup').";
+        return false;
+    }
     ElementHandle decoder_queue(
         gst_element_factory_make("queue", "pre-decoder-queue"));
-    ElementHandle decoder_placeholder(
-        gst_element_factory_make("identity", "decoder-placeholder"));
-    if (!encoder_queue || !encoder_placeholder || !decoder_queue
-        || !decoder_placeholder) {
-        error = "GStreamer could not create the raw-frame codec placeholder "
-            "elements.";
+    ElementHandle display_converter(
+        gst_element_factory_make("videoconvert", "display-converter"));
+    if (!encoder_queue || !decoder_queue || !display_converter) {
+        error = "GStreamer could not create the elements required for the "
+            "H.264 display pipeline.";
         return false;
     }
 
     GstElement* rgba_caps_filter_element = rgba_caps_filter.get();
     GstElement* inversion_input_converter_element =
         inversion_input_converter.get();
-    GstElement* output_converter_element = output_converter.get();
+    GstElement* encoder_input_converter_element =
+        encoder_input_converter.get();
     GstElement* encoder_queue_element = encoder_queue.get();
-    GstElement* encoder_placeholder_element = encoder_placeholder.get();
+    GstElement* encoder_element = encoder.get();
+    GstElement* parser_element = parser.get();
     GstElement* decoder_queue_element = decoder_queue.get();
-    GstElement* decoder_placeholder_element = decoder_placeholder.get();
+    GstElement* decoder_element = decoder.get();
+    GstElement* display_converter_element = display_converter.get();
     GstElement* tee_element = tee.get();
     GstElement* raw_queue_element = raw_queue.get();
     GstElement* valve_element = valve.get();
@@ -340,11 +364,13 @@ bool wcam_app::append_preview_processing_chain(
         || (selector && !add_element(bin, selector))
         || !add_element(bin, scale_caps_filter)
         || (viewport_compositor && !add_element(bin, viewport_compositor))
-        || !add_element(bin, output_converter)
+        || !add_element(bin, encoder_input_converter)
         || !add_element(bin, encoder_queue)
-        || !add_element(bin, encoder_placeholder)
+        || !add_element(bin, encoder)
+        || !add_element(bin, parser)
         || !add_element(bin, decoder_queue)
-        || !add_element(bin, decoder_placeholder)) {
+        || !add_element(bin, decoder)
+        || !add_element(bin, display_converter)) {
         error = "GStreamer could not add a video processing element to the "
             "preview pipeline.";
         return false;
@@ -438,11 +464,15 @@ bool wcam_app::append_preview_processing_chain(
         return false;
     }
     if (!link_next(elements.scale_caps_filter, "the output viewport capsfilter")
-        || !link_next(output_converter_element, "the output videoconvert")
+        || !link_next(
+            encoder_input_converter_element,
+            "the encoder input videoconvert")
         || !link_next(encoder_queue_element, "the encoder-stage queue")
-        || !link_next(encoder_placeholder_element, "the encoder placeholder")
+        || !link_next(encoder_element, "the H.264 encoder")
+        || !link_next(parser_element, "the H.264 parser")
         || !link_next(decoder_queue_element, "the decoder-stage queue")
-        || !link_next(decoder_placeholder_element, "the decoder placeholder")
+        || !link_next(decoder_element, "the H.264 decoder")
+        || !link_next(display_converter_element, "the display videoconvert")
         || !link_next(output, "the video sink")) {
         return false;
     }

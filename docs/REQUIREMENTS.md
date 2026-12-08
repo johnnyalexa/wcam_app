@@ -14,10 +14,9 @@ Deliverables (minimum): README (compiling instructions), build system (makefile,
 Misc: A compiled programming language shall be used and ideally Linux for the host OS.
 ```
 
-**Status:** Core camera preview and transformations are implemented; H.264
-encoding and end-to-end frame-rate validation remain open. The raw-frame
-preview path now has queue-separated pass-through placeholders for the future
-encoder and decoder stages.
+**Status:** Core camera preview, transformations, and the H.264
+encode/decode-to-display path are implemented; end-to-end frame-rate
+validation remains open.
 **Source:** `plan.md` and the original project challenge
 **Purpose:** Record each requirement, its current interpretation, and its
 dependencies before implementation begins.
@@ -26,10 +25,10 @@ dependencies before implementation begins.
 screen preview have working implementations. The synthetic processing test
 checks transform output; the interactive test drives a real 640x480 camera
 preview and checks control/status output, but does not capture its rendered
-pixels. H.264 encoding and decoding are not implemented; two GStreamer
-queues currently separate pass-through identity placeholders before the sink.
-Frame-rate evidence exists for separate GStreamer pipelines, not the complete
-application path.
+pixels. The preview encodes transformed raw frames as H.264, then decodes them
+for display. The synthetic test verifies negotiated H.264 caps and checks
+transformed output pixels after decoding. Frame-rate evidence exists for
+separate GStreamer pipelines, not the complete application path.
 
 ## Functional requirements
 
@@ -418,7 +417,7 @@ not comparing captured camera pixels.
 </details>
 
 <details>
-<summary>FR-05 — H.264 output · Status: Not implemented</summary>
+<summary>FR-05 — H.264 output · Status: Implemented for local encode/decode/display; no separate stream output</summary>
 
 **Original wording**
 
@@ -426,22 +425,24 @@ not comparing captured camera pixels.
 
 **Interpretation**
 
-Encode the processed video as H.264 at the required output point. Its
-consumer and relationship to screen display remain unresolved.
+Encode the processed video as H.264, then decode it to raw frames for local
+screen display. The encoded bitstream is internal to the preview pipeline; it
+is not currently saved or sent to a separate consumer.
 
 **Prerequisites**
 
-- [ ] Select an available H.264 encoder plugin and confirm it accepts the
+- [x] Select an available H.264 encoder plugin and confirm it accepts the
   processed video format.
-- [ ] Clarify whether the encoded stream is decoded for local display or
-  delivered through a separate output branch.
+- [x] Use the encoded stream for local display by decoding it before the sink.
 
 **Manual validation**
 
-- [ ] Verify the encoded output is negotiated and identified as H.264.
-- [ ] Decode the encoded output and confirm the video remains viewable.
-- [ ] After transformations are agreed, confirm they are present in the
-  encoded output.
+- [x] Verify the decoder input negotiates `video/x-h264` in the synthetic
+  processing test.
+- [x] Decode the encoded output and confirm frames remain viewable at the
+  appsink and in the live camera preview.
+- [x] Verify transformed pixels after the encode/decode stages in the
+  synthetic processing test.
 - [x] A camera-fed pipeline with scaling, color inversion, horizontal flip,
   H.264 encode/decode, and screen output reached PLAYING. See
   `console_full.log`; H.264 caps were not captured in that run.
@@ -469,29 +470,30 @@ sudo gst-launch-1.0 -v v4l2src device=/dev/video0 ! image/jpeg,width=640,height=
 ```
 
 In the verbose output, look for negotiated `video/x-h264` caps between the
-encoder and decoder. This tests a provisional encode/decode/display path with
-camera input; it does not decide the final output topology or test wcam_app.
+encoder and decoder. This remains a useful standalone camera check; the
+application's synthetic processing test also checks negotiated H.264 caps.
 
 **Coding sub-requirements**
 
-- [ ] Encode the processed frames as H.264.
-- [ ] Report encoder setup and runtime errors explicitly.
+- [x] Encode the processed frames as H.264.
+- [x] Report missing encoder/decoder elements and pipeline runtime errors.
 
 **Acceptance**
 
-- [ ] The processed video is available as H.264 at the agreed output point.
+- [x] The transformed video is encoded as H.264 between the encoder and
+  decoder before being displayed.
 
-**Implementation:** H.264 codec implementation is not started. The application
-currently sends transformed raw frames through queue-separated `identity`
-placeholders named for the future encoder and decoder stages before display.
-The queues provide independent GStreamer streaming threads, and the synthetic
-processing test verifies both stages receive frames on separate threads.
+**Implementation:** The processing chain uses `x264enc`, `h264parse`, and
+`avdec_h264` between the raw-frame transforms and the screen sink. The encoder
+uses the `ultrafast` preset, zero-latency tuning, and a 2000 kbit/s target.
+Queues separate encoder and decoder streaming threads. The encoded bitstream
+is internal to the local display path, not exposed as a separate output.
 
-**Validation evidence:** The complete transformation and H.264 pipeline has
-not been implemented in wcam_app. A separate GStreamer camera pipeline with
-scaling, inversion, horizontal flip, H.264 encode/decode, and screen output
-reached PLAYING; it stopped after the output window closed. H.264 caps and
-visual correctness were not recorded.
+**Validation evidence:** The synthetic processing test checks that the
+decoder receives `video/x-h264`, that encoder and decoder run on distinct
+queue threads, and that transformed frames remain viewable after decoding.
+The live interactive camera test also exercises the codec path. A full
+application frame-rate benchmark remains pending under FR-07.
 
 </details>
 
@@ -547,12 +549,12 @@ pipeline is stopped when the user quits or interrupts the preview.
 **Validation evidence:** Native preview through WSLg with `ximagesink` has
 been exercised with a real camera. The interactive test runs the app with the
 preview sink active while it changes scale, flips, and inversion, then quits
-cleanly. The test verifies console status, not captured output pixels. H.264
-encoding and its relationship to the displayed branch remain open under FR-05.
+cleanly. The test verifies console status, not captured camera pixels; the
+synthetic test checks transformed pixels after H.264 decode.
 
 **First-release scope:** Display the camera video in a native local window.
 Browser-based presentation is deferred to a future release. The relationship
-between H.264 encoding and native display remains open under FR-05.
+H.264 encoding and decoding now occur before native display under FR-05.
 
 </details>
 
@@ -590,7 +592,7 @@ output work; it does not guarantee frame-rate preservation.
 - [ ] Run the documented 15-second benchmark and record its results. The
   existing approximately 12.15-second scaling run is not this fixed-duration
   benchmark.
-- [ ] Measure the full transformed and H.264 output path after implementation.
+- [ ] Measure the full transformed and H.264 output path.
 
 For a 15-second camera preview and FPS measurement, run this command and let
 `timeout` stop it; do not close the preview window. Replace `/dev/video0` or
@@ -623,27 +625,29 @@ do not establish the rate of the complete transformed wcam_app path.
 
 </details>
 
-## H.264 output and screen relationship (provisional)
+## H.264 output and screen relationship
 
 The original challenge requires both H.264 output and screen display, but does
 not specify how those relate. A screen sink consumes displayable video frames;
 an H.264 encoder produces a compressed bitstream.
 
-**Working assumption only — not a confirmed requirement or implementation:**
+**Current implementation:** encode the transformed frames as H.264, then
+decode them to raw frames for the local screen sink. The encoded bitstream is
+not currently written to a file or delivered over a network.
 
 ```text
 Camera
   -> Capture / decode as required
   -> Scale / invert / flip
   -> H.264 encode
+  -> H.264 parse
   -> H.264 decode
+  -> Convert to sink-compatible raw frames
   -> Native screen sink
 ```
 
-An alternative is to display the processed frames and encode a parallel H.264
-branch. The challenge does not say whether that encoded bitstream must be
-saved, streamed, or exposed in another way. No pipeline topology is selected
-until these points are clarified.
+An independent file, network, or other H.264 output branch is not implemented;
+the original requirement does not specify such a consumer.
 
 ## Original constraints and current project choices
 
@@ -666,8 +670,8 @@ until these points are clarified.
   the first discovered source is used by default. `--resolution get` queries
   the first source's discrete capture sizes; `--resolution set` applies an
   exact capture size when supported by the selected camera.
-  Camera discovery, preview, resolution selection, scaling, inversion, and
-  flips are implemented. H.264 output remains unimplemented.
+  Camera discovery, preview, resolution selection, scaling, inversion, flips,
+  and the H.264 encode/decode display path are implemented.
 - An explicit `make setup` command for installing Linux dependencies;
   `make build` will not install packages automatically.
 
@@ -688,19 +692,15 @@ display sink.
 Frame-rate validation measures the end-to-end camera-to-screen path, not just
 the camera's nominal frame rate.
 
-These are logical dependencies only; they do not prescribe a final GStreamer
-pipeline topology. In particular, how encoded output and local display relate
-to each other remains to be decided.
+These are logical dependencies; the current local display path encodes then
+decodes the transformed video. No separate encoded-stream consumer is selected.
 
 ## Open questions for review
 
 1. What output dimensions should scaling use, or should they be configurable?
 2. What exact output should color inversion produce, and which pixel formats
    must be supported?
-3. How should H.264 output relate to native display: should it be decoded
-   before display, or exposed through a separate output branch? If separate,
-   what should consume the encoded stream?
-4. Is a measurable frame-rate threshold expected? The challenge does not
+3. Is a measurable frame-rate threshold expected? The challenge does not
    specify one.
 
 ## First-release scope
@@ -709,7 +709,8 @@ Build a simple compiled C++ command-line application for Linux that captures
 the camera video and displays it in a native window. It will support a normal
 preview and the required scaling, color inversion, horizontal flip, and
 vertical flip, with run options supplied through the CLI. The required H.264
-output remains in scope; its relationship to native display is still open.
+encoding remains in scope and is implemented as an encode/decode path before
+local display; a separate encoded output is not currently in scope.
 
 ## Deferred beyond the first release
 
