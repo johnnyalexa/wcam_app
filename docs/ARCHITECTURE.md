@@ -144,9 +144,13 @@ exist but `--input get` lists none, check these permissions and that the
 GStreamer `video4linux2` plugin is installed (`gst-inspect-1.0 v4l2src` shows
 the plugin and its `v4l2src` element; `v4l2deviceprovider` is a device-provider
 factory, not an element).
-The interactive `make setup` workflow offers an opt-in to add the invoking
-account to `video`; this is not done by `make build`, and the account must
-start a new login session for the membership to take effect.
+The `make setup` workflow adds the invoking account to `video` automatically
+and checks read/write access to `/dev/video*` devices. If a fresh process can
+access a device but the setup shell cannot, interactive setup starts a fresh
+login shell without shutting down WSL. Missing device nodes or access denied
+even in a fresh process are reported separately. Non-interactive setup prints
+a command to start a fresh login shell manually. This is not done by
+`make build`.
 
 These shell commands are useful when diagnosing what each Linux layer sees:
 

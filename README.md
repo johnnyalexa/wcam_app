@@ -26,7 +26,7 @@ encoded stream to one connected browser viewer over WebRTC instead.
   by `make setup`)
 - WebRTC plugins and development libraries for the optional `--web` feature
   (installed by `make setup`)
-- pkg-config, Make, and V4L2 utilities
+- pkg-config, Make, USB utilities (`lsusb`), and V4L2 utilities
 
 On Ubuntu or Debian, install the build and runtime dependencies with:
 
@@ -35,12 +35,18 @@ make setup
 ```
 
 This explicitly runs `apt-get update` and installs the required packages with
-administrator permission. It then offers an optional prompt to add the current
-account to the `video` group for camera access. This grants access to video
-devices and requires a new login session to take effect. The build will not
-install packages or change group membership automatically. When run in WSL,
-setup also offers to attach a USB webcam to WSL; accepting may display a
-Windows administrator prompt if USBIPD-WIN needs to share the device.
+administrator permission. It also adds the current account to the `video`
+group for camera access, then checks group membership and read/write access to
+available `/dev/video*` devices. If a fresh process can access the camera but
+the current shell cannot, interactive setup starts a fresh login shell in the
+same working directory and preserves the WSL Windows executable path; run
+`exit` to return to the original shell. This avoids shutting down WSL. If the
+device nodes are missing or inaccessible even to a fresh process, setup
+reports that separately. Non-interactive setup prints a command to start a
+fresh login shell manually. The build will not install packages or change
+group membership automatically. When run in WSL, setup separately offers to
+attach a USB webcam to WSL; accepting may display a Windows administrator
+prompt if USBIPD-WIN needs to share the device.
 
 ## Reattach a camera to WSL
 
