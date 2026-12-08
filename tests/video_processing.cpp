@@ -4,6 +4,7 @@
 #include <gst/gst.h>
 
 #include <array>
+#include <atomic>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -33,6 +34,15 @@ struct SampleDeleter {
 using PipelineHandle = std::unique_ptr<GstElement, PipelineDeleter>;
 using SampleHandle = std::unique_ptr<GstSample, SampleDeleter>;
 using Rgb = std::array<guint8, 3>;
+
+void capture_stream_thread(
+    GstElement*,
+    GstBuffer*,
+    gpointer thread_data)
+{
+    auto* thread = static_cast<std::atomic<GThread*>*>(thread_data);
+    thread->store(g_thread_self(), std::memory_order_relaxed);
+}
 
 bool read_pixel(
     GstSample* sample,
@@ -732,6 +742,37 @@ int main(int argc, char* argv[])
         std::cerr << error << '\n';
         return 1;
     }
+    std::atomic<GThread*> encoder_thread{nullptr};
+    std::atomic<GThread*> decoder_thread{nullptr};
+    GstElement* encoder_placeholder =
+        gst_bin_get_by_name(bin, "encoder-placeholder");
+    GstElement* decoder_placeholder =
+        gst_bin_get_by_name(bin, "decoder-placeholder");
+    if (encoder_placeholder == nullptr || decoder_placeholder == nullptr) {
+        std::cerr << "The raw-frame codec placeholders are missing.\n";
+        if (encoder_placeholder != nullptr) {
+            gst_object_unref(encoder_placeholder);
+        }
+        if (decoder_placeholder != nullptr) {
+            gst_object_unref(decoder_placeholder);
+        }
+        return 1;
+    }
+    g_object_set(encoder_placeholder, "signal-handoffs", TRUE, nullptr);
+    g_object_set(decoder_placeholder, "signal-handoffs", TRUE, nullptr);
+    g_signal_connect(
+        encoder_placeholder,
+        "handoff",
+        G_CALLBACK(capture_stream_thread),
+        &encoder_thread);
+    g_signal_connect(
+        decoder_placeholder,
+        "handoff",
+        G_CALLBACK(capture_stream_thread),
+        &decoder_thread);
+    gst_object_unref(encoder_placeholder);
+    gst_object_unref(decoder_placeholder);
+
     GstElementFactory* inverter_factory =
         gst_element_factory_find("frei0r-filter-invert0r");
     const bool inverter_plugin_available = inverter_factory != nullptr;
@@ -752,6 +793,16 @@ int main(int argc, char* argv[])
     auto* sink = GST_APP_SINK(sink_element);
     if (!check_sample_dimensions(sink, 320, 240, error)) {
         std::cerr << "Initial stream: " << error << '\n';
+        return 1;
+    }
+    const GThread* encoder_stream_thread =
+        encoder_thread.load(std::memory_order_relaxed);
+    const GThread* decoder_stream_thread =
+        decoder_thread.load(std::memory_order_relaxed);
+    if (encoder_stream_thread == nullptr || decoder_stream_thread == nullptr
+        || encoder_stream_thread == decoder_stream_thread) {
+        std::cerr << "The encoder and decoder placeholders did not run in "
+            "separate GStreamer queue threads.\n";
         return 1;
     }
     SampleHandle original_sample(gst_app_sink_try_pull_sample(

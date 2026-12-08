@@ -76,17 +76,21 @@ if output=$(
     {
         sleep 2
         send_keys i i
-        send_keys v i i v
-        send_keys h i i h
-        send_keys v h v h v h
+        send_keys v i i
+        send_keys h i i
+        # Both flips are active; toggle each off before the scale checks.
+        send_keys v h
         send_keys i i
         send_repeated_key - 18
+        send_keys v h v h v h v h
+        send_keys i i
         send_repeated_key + 33
-        send_keys v h v h v h
+        send_keys v h v h v h v h
         send_keys i i
         send_repeated_key - 20
-        send_keys v h v h v h
-        send_keys i i '?'
+        send_keys v h v h v h v h
+        send_keys i i
+        send_keys '?'
         send_keys q
     } | timeout 45s script -qefc "$app_command" /dev/null 2>&1
 ); then
@@ -105,12 +109,12 @@ assert_contains "(400%; aspect ratio preserved"
 assert_contains "Maximum output scale reached (400%)."
 assert_count "Minimum output scale reached (25%)." 3
 assert_count "Maximum output scale reached (400%)." 3
-assert_count "Horizontal flip enabled." 5
-assert_count "Both flips enabled (180-degree rotation)." 5
-assert_count "Vertical flip enabled." 6
-assert_count "Flips disabled." 6
-assert_count "Color inversion enabled." 6
-assert_count "Color inversion disabled." 6
+assert_count "Horizontal flip enabled." 7
+assert_count "Both flips enabled (180-degree rotation)." 7
+assert_count "Vertical flip enabled." 7
+assert_count "Flips disabled." 7
+assert_count "Color inversion enabled." 7
+assert_count "Color inversion disabled." 7
 assert_contains "Stopping preview."
 
 scale_values=$(grep -oE '\([0-9]+%;' <<<"$output" || true)

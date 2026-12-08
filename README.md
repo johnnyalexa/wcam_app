@@ -131,7 +131,10 @@ preview interactively:
 
 Keep the terminal focused while typing controls. `Ctrl+C` remains available.
 If stdin is not a terminal, only startup options and Ctrl+C are available.
-H.264 output is not implemented yet.
+The raw-frame path currently passes through two `identity` placeholders
+separated by GStreamer queues before reaching the sink. These queues establish
+separate streaming threads for the future encoder and decoder stages; they do
+not encode or decode video. H.264 output is not implemented yet.
 
 Remove compiled outputs with:
 
@@ -161,8 +164,10 @@ The `interactive_controls` shell test starts the real preview at 640x480 in a
 pseudo terminal, sends the controls, and checks their console messages. It
 verifies that zoom stops at 25% and 400%, tests inversion with no flips and
 with each flip individually, and cycles through flip combinations at normal,
-maximum, and reduced scale with inversion enabled and disabled. Transform keys
-are spaced 250 ms apart so changes are visible in the preview; zoom-limit
+maximum, and reduced scale with inversion enabled and disabled. Before zoom
+boundary checks, it toggles both active flips off. At each scale, it sends four
+`v` and four `h` presses, returning to the starting orientation. Transform
+keys are spaced 250 ms apart so changes are visible in the preview; zoom-limit
 presses are sent 120 ms apart. It requires an accessible camera that advertises
 640x480 and a graphical display; CTest skips it when these are unavailable.
 Run just this suite with `make test-interactive`.
@@ -183,4 +188,5 @@ The app can discover camera sources and display a live preview from the first
 source or a selected index. It can query and request capture modes supported
 by the selected camera. It can also scale the output frames interactively,
 invert colors, and flip the preview horizontally and/or vertically. H.264
-output is not implemented yet.
+encoding and decoding are not implemented yet; queue-separated pass-through
+placeholders currently preserve the raw frames before display.

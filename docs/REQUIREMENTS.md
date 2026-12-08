@@ -14,10 +14,22 @@ Deliverables (minimum): README (compiling instructions), build system (makefile,
 Misc: A compiled programming language shall be used and ideally Linux for the host OS.
 ```
 
-**Status:** Working interpretation; some output and implementation details remain open
+**Status:** Core camera preview and transformations are implemented; H.264
+encoding and end-to-end frame-rate validation remain open. The raw-frame
+preview path now has queue-separated pass-through placeholders for the future
+encoder and decoder stages.
 **Source:** `plan.md` and the original project challenge
 **Purpose:** Record each requirement, its current interpretation, and its
 dependencies before implementation begins.
+
+**Current coverage:** Camera input, scaling, inversion, flipping, and native
+screen preview have working implementations. The synthetic processing test
+checks transform output; the interactive test drives a real 640x480 camera
+preview and checks control/status output, but does not capture its rendered
+pixels. H.264 encoding and decoding are not implemented; two GStreamer
+queues currently separate pass-through identity placeholders before the sink.
+Frame-rate evidence exists for separate GStreamer pipelines, not the complete
+application path.
 
 ## Functional requirements
 
@@ -53,7 +65,7 @@ dependencies before implementation begins.
   If `winget` is unavailable, install USBIPD-WIN using the instructions in
   [Microsoft's WSL USB guide](https://learn.microsoft.com/windows/wsl/connect-usb).
 
-- [ ] Install compatible camera and multimedia tools/libraries in WSL.
+- [x] Install compatible camera and multimedia tools/libraries in WSL.
 
   For Ubuntu or Debian-based WSL distributions:
 
@@ -77,8 +89,8 @@ dependencies before implementation begins.
   sudo v4l2-ctl --device=/dev/video0 --all
   ```
 
-  This confirms access with `sudo`; access as the normal user has not been
-  tested.
+  Elevated access was confirmed with `sudo`. Normal-user access is also
+  confirmed: the live interactive preview test opens the camera without `sudo`.
 
 **Manual validation**
 
@@ -162,14 +174,16 @@ mode was reported as 1280x720 MJPEG at 30 FPS. After the previews, a later
 query reported 640x480 MJPEG at 30 FPS. The camera reports MJPEG and YUYV
 capture modes. V4L2 inspection and permission checks use `sudo` on this PC.
 Live video was displayed with the FPS overlay at 320x240 and 640x480 MJPEG,
-both requested at 30 FPS. The 960x540 MJPEG mode also works at 30 FPS, though
+both requested at 30 FPS. The live interactive test also opens the camera as
+the normal user. The 960x540 MJPEG mode works at 30 FPS, though
 the user noted some gray lines and chose to keep it as the default. In the
 second environment, the firmware-declared 1280x720 MJPEG mode produced a gray
 image, while tested YUYV modes produced corrupted or partially green images.
 A separate user-provided test summary reports 30.15 FPS for direct V4L2
 capture and 30.55 average FPS for GStreamer rendering at 320x240 MJPEG, with
 no gaps or sink drops reported; the exact timed measurement window is not
-recorded here. Normal-user access has not been validated.
+recorded here. Normal-user access is validated by the live interactive preview
+test, which opens the camera without elevated privileges.
 
 **Updated startup decision:** Prefer 960x540, then 640x480, when the camera
 advertises those validated sizes. The user accepts the gray lines seen at
@@ -182,7 +196,7 @@ current V4L2 configuration.
 </details>
 
 <details>
-<summary>FR-02 — Scale the video · Status: Implemented; camera preview validation pending</summary>
+<summary>FR-02 — Scale the video · Status: Implemented; synthetic output and live controls tested</summary>
 
 **Original wording**
 
@@ -240,7 +254,9 @@ camera input, not wcam_app.
 - [x] The synthetic processing test verifies the requested 10% scale-up and
   scale-down image dimensions, centered compositor geometry, and black border
   pixels for the reduced image.
-- [ ] Verify interactive scaling in the live camera preview.
+- [x] The live interactive test drives scaling to both limits and checks the
+  reported sizes and bounds.
+- [ ] Visually verify scaling and centering from captured camera pixels.
 
 **Implementation:** The interactive preview uses a `compositor` pad to set
 the image size and centered position while a capsfilter keeps the output
@@ -253,12 +269,14 @@ sizes.
 320x240 frames through the same processing-chain builder used by the app. It
 compares checkerboard pixels to verify the centered 352x264 scale-up crop,
 checks centered black borders on scale-down, and confirms the displayed
-viewport remains 320x240. Live camera and display validation remains pending.
+viewport remains 320x240. The `interactive_controls` test runs the app with a
+real 640x480 camera and drives the scale to 25% and 400%, checking the console
+reports and bounds. It does not inspect captured preview pixels.
 
 </details>
 
 <details>
-<summary>FR-03 — Invert colors · Status: Implemented; app validation pending</summary>
+<summary>FR-03 — Invert colors · Status: Implemented; synthetic output tested</summary>
 
 **Original wording**
 
@@ -316,8 +334,10 @@ preview with `Ctrl+C` in the terminal.
 
 **Acceptance**
 
-- [ ] The output matches the agreed color-inversion behavior for supported
-  formats.
+- [x] The synthetic processing test verifies a white pixel becomes black
+  while inversion is enabled and returns to white when disabled.
+- [ ] Verify color output in the live camera preview and across all claimed
+  input formats.
 
 **Implementation:** The preview pipeline converts to RGBA, applies
 `frei0r-filter-invert0r`, and converts to a sink-compatible output format.
@@ -328,12 +348,14 @@ resolution options.
 **Validation evidence:** The GStreamer Frei0r inversion element was exercised
 with actual camera input. The synthetic wcam_app processing test verifies that
 a white input pixel becomes black when inversion is enabled and returns to
-white when disabled. Live camera preview validation remains outstanding.
+white when disabled. The live interactive test toggles inversion during a real
+preview and checks the status messages; it does not compare the rendered
+camera pixels against an expected color reference.
 
 </details>
 
 <details>
-<summary>FR-04 — Flip the image · Status: Implemented; app validation pending</summary>
+<summary>FR-04 — Flip the image · Status: Implemented; synthetic output and live controls tested</summary>
 
 **Original wording**
 
@@ -379,7 +401,8 @@ sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480
 
 **Acceptance**
 
-- [ ] The output is flipped in the selected direction.
+- [x] The synthetic processing test verifies both flip directions with
+  inversion disabled and enabled.
 
 **Implementation:** `--flip-horizontally` and `--flip-vertically` apply
 independent flips through GStreamer's `videoflip` element. The options can be
@@ -387,9 +410,10 @@ combined; requesting both produces a 180-degree rotation.
 
 **Validation evidence:** The user reports that the separate horizontal and
 vertical GStreamer camera-preview commands worked. The synthetic processing
-integration test now checks the output pixels for both flip directions with
-inversion disabled and enabled. Live camera validation of these combined
-controls remains outstanding.
+integration test checks output pixels for both flip directions with inversion
+disabled and enabled. The live interactive test exercises flip combinations
+with the camera and display active, checking the reported control states but
+not comparing captured camera pixels.
 
 </details>
 
@@ -457,7 +481,11 @@ camera input; it does not decide the final output topology or test wcam_app.
 
 - [ ] The processed video is available as H.264 at the agreed output point.
 
-**Implementation:** Not started.
+**Implementation:** H.264 codec implementation is not started. The application
+currently sends transformed raw frames through queue-separated `identity`
+placeholders named for the future encoder and decoder stages before display.
+The queues provide independent GStreamer streaming threads, and the synthetic
+processing test verifies both stages receive frames on separate threads.
 
 **Validation evidence:** The complete transformation and H.264 pipeline has
 not been implemented in wcam_app. A separate GStreamer camera pipeline with
@@ -468,7 +496,7 @@ visual correctness were not recorded.
 </details>
 
 <details>
-<summary>FR-06 — Screen output · Status: Not implemented</summary>
+<summary>FR-06 — Screen output · Status: Implemented; native live preview tested</summary>
 
 **Original wording**
 
@@ -489,8 +517,9 @@ output.
 
 - [x] A live camera preview with an FPS overlay was displayed using
   `ximagesink` at explicit MJPEG modes. See the FR-01 preview commands above.
-- [ ] Display the transformed output after scaling, inversion, and flipping
-  are implemented.
+- [x] Run the live wcam_app preview with scaling, inversion, and flipping
+  controls active; the interactive test verifies control reports and clean
+  shutdown, not rendered pixel contents.
 
 To run a direct 640x480 camera-to-screen preview, stop it with `Ctrl+C`:
 
@@ -500,19 +529,26 @@ sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480
 
 **Coding sub-requirements** *(after prerequisites and manual validation)*
 
-- [ ] Render processed frames in a native window using a screen sink.
-- [ ] Handle display setup and runtime errors and close the sink cleanly.
+- [x] Render processed frames in a native window using a screen sink.
+- [x] Handle display setup and runtime errors and close the sink cleanly.
 
 **Acceptance**
 
-- [ ] The user can see the processed video in a native window.
+- [x] The camera preview is displayed in a native window; the live interactive
+  test starts and stops this preview.
 
-**Implementation:** Not started.
+**Implementation:** `run_video_preview()` links the selected camera source
+through optional capture caps, decoding/conversion, the shared processing
+chain, and a native video sink. It prefers `ximagesink` when `DISPLAY` is set,
+uses `waylandsink` for Wayland-only sessions, and falls back to
+`autovideosink`. Pipeline setup and runtime bus errors are reported, and the
+pipeline is stopped when the user quits or interrupts the preview.
 
-**Validation evidence:** Native preview has been reported working through
-WSLg with `ximagesink`. A standalone GStreamer pipeline with scaling,
-inversion, horizontal flipping, H.264 encode/decode, and screen output reached
-PLAYING; final output behavior and wcam_app have not been validated.
+**Validation evidence:** Native preview through WSLg with `ximagesink` has
+been exercised with a real camera. The interactive test runs the app with the
+preview sink active while it changes scale, flips, and inversion, then quits
+cleanly. The test verifies console status, not captured output pixels. H.264
+encoding and its relationship to the displayed branch remain open under FR-05.
 
 **First-release scope:** Display the camera video in a native local window.
 Browser-based presentation is deferred to a future release. The relationship
@@ -521,7 +557,7 @@ between H.264 encoding and native display remains open under FR-05.
 </details>
 
 <details>
-<summary>FR-07 — Preserve frame rate · Status: Not implemented</summary>
+<summary>FR-07 — Preserve frame rate · Status: Partially validated; application benchmark pending</summary>
 
 **Original wording**
 
@@ -580,7 +616,10 @@ The challenge specifies no minimum FPS, maximum latency, or acceptable
 frame-drop threshold. A numerical pass/fail threshold remains undecided;
 measurements are validation evidence, not mandatory user-facing telemetry.
 
-**Implementation:** Not started.
+**Implementation:** The app displays the live pipeline directly through a
+screen sink, but it does not currently measure or report input/output FPS.
+Existing throughput measurements came from separate GStreamer pipelines and
+do not establish the rate of the complete transformed wcam_app path.
 
 </details>
 
@@ -627,8 +666,8 @@ until these points are clarified.
   the first discovered source is used by default. `--resolution get` queries
   the first source's discrete capture sizes; `--resolution set` applies an
   exact capture size when supported by the selected camera.
-  Camera discovery, preview, and these resolution requests are implemented,
-  while scaling, inversion, flips, and H.264 output remain unimplemented.
+  Camera discovery, preview, resolution selection, scaling, inversion, and
+  flips are implemented. H.264 output remains unimplemented.
 - An explicit `make setup` command for installing Linux dependencies;
   `make build` will not install packages automatically.
 

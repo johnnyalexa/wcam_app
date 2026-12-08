@@ -292,10 +292,29 @@ bool wcam_app::append_preview_processing_chain(
         return false;
     }
 
+    ElementHandle encoder_queue(
+        gst_element_factory_make("queue", "pre-encoder-queue"));
+    ElementHandle encoder_placeholder(
+        gst_element_factory_make("identity", "encoder-placeholder"));
+    ElementHandle decoder_queue(
+        gst_element_factory_make("queue", "pre-decoder-queue"));
+    ElementHandle decoder_placeholder(
+        gst_element_factory_make("identity", "decoder-placeholder"));
+    if (!encoder_queue || !encoder_placeholder || !decoder_queue
+        || !decoder_placeholder) {
+        error = "GStreamer could not create the raw-frame codec placeholder "
+            "elements.";
+        return false;
+    }
+
     GstElement* rgba_caps_filter_element = rgba_caps_filter.get();
     GstElement* inversion_input_converter_element =
         inversion_input_converter.get();
     GstElement* output_converter_element = output_converter.get();
+    GstElement* encoder_queue_element = encoder_queue.get();
+    GstElement* encoder_placeholder_element = encoder_placeholder.get();
+    GstElement* decoder_queue_element = decoder_queue.get();
+    GstElement* decoder_placeholder_element = decoder_placeholder.get();
     GstElement* tee_element = tee.get();
     GstElement* raw_queue_element = raw_queue.get();
     GstElement* valve_element = valve.get();
@@ -321,7 +340,11 @@ bool wcam_app::append_preview_processing_chain(
         || (selector && !add_element(bin, selector))
         || !add_element(bin, scale_caps_filter)
         || (viewport_compositor && !add_element(bin, viewport_compositor))
-        || !add_element(bin, output_converter)) {
+        || !add_element(bin, output_converter)
+        || !add_element(bin, encoder_queue)
+        || !add_element(bin, encoder_placeholder)
+        || !add_element(bin, decoder_queue)
+        || !add_element(bin, decoder_placeholder)) {
         error = "GStreamer could not add a video processing element to the "
             "preview pipeline.";
         return false;
@@ -416,6 +439,10 @@ bool wcam_app::append_preview_processing_chain(
     }
     if (!link_next(elements.scale_caps_filter, "the output viewport capsfilter")
         || !link_next(output_converter_element, "the output videoconvert")
+        || !link_next(encoder_queue_element, "the encoder-stage queue")
+        || !link_next(encoder_placeholder_element, "the encoder placeholder")
+        || !link_next(decoder_queue_element, "the decoder-stage queue")
+        || !link_next(decoder_placeholder_element, "the decoder placeholder")
         || !link_next(output, "the video sink")) {
         return false;
     }
