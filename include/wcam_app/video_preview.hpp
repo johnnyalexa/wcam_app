@@ -10,6 +10,7 @@ bool run_video_preview(
     CameraSourceElement source,
     CameraSourceCaps resolution_caps,
     const PreviewTransforms& transforms,
+    bool web_stream_enabled,
     std::string& error);
 
 }

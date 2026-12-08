@@ -14,18 +14,26 @@ packages=(
     pkg-config
     libgstreamer1.0-dev
     libgstreamer-plugins-base1.0-dev
+    libgstreamer-plugins-bad1.0-dev
     gstreamer1.0-tools
     gstreamer1.0-plugins-base
     gstreamer1.0-plugins-good
     gstreamer1.0-plugins-bad
     gstreamer1.0-plugins-ugly
     gstreamer1.0-libav
+    gstreamer1.0-nice
     gstreamer1.0-x
+    libjson-glib-dev
     frei0r-plugins
     v4l-utils
 )
 
 sudo apt-get update
+if apt-cache show libsoup-3.0-dev >/dev/null 2>&1; then
+    packages+=(libsoup-3.0-dev)
+else
+    packages+=(libsoup2.4-dev)
+fi
 sudo apt-get install -y "${packages[@]}"
 
 configure_camera_group_access()

@@ -143,15 +143,20 @@ bool wcam_app::append_preview_processing_chain(
     const PreviewTransforms& transforms,
     bool interactive_controls,
     PreviewProcessingElements& elements,
-    std::string& error)
+    std::string& error,
+    WebRtcStreamElements* web_stream)
 {
     error.clear();
     elements = {};
+    if (web_stream != nullptr) {
+        *web_stream = {};
+    }
     elements.flip_horizontally = transforms.flip_horizontally;
     elements.flip_vertically = transforms.flip_vertically;
     elements.invert = transforms.invert;
-    if (bin == nullptr || input == nullptr || output == nullptr) {
-        error = "A pipeline bin, input element, and output element are "
+    if (bin == nullptr || input == nullptr
+        || (output == nullptr && web_stream == nullptr)) {
+        error = "A pipeline bin, input element, and at least one output are "
             "required for video processing.";
         return false;
     }
@@ -293,6 +298,32 @@ bool wcam_app::append_preview_processing_chain(
         return false;
     }
 
+    ElementHandle web_encoder_caps_filter;
+    if (web_stream != nullptr) {
+        web_encoder_caps_filter.reset(
+            gst_element_factory_make("capsfilter", "web-encoder-i420-format"));
+        if (!web_encoder_caps_filter) {
+            error = "GStreamer could not create the WebRTC encoder capsfilter.";
+            return false;
+        }
+        GstCaps* encoder_caps = gst_caps_new_simple(
+            "video/x-raw",
+            "format",
+            G_TYPE_STRING,
+            "I420",
+            nullptr);
+        if (encoder_caps == nullptr) {
+            error = "GStreamer could not create I420 caps for WebRTC encoding.";
+            return false;
+        }
+        g_object_set(
+            web_encoder_caps_filter.get(),
+            "caps",
+            encoder_caps,
+            nullptr);
+        gst_caps_unref(encoder_caps);
+    }
+
     ElementHandle encoder_queue(
         gst_element_factory_make("queue", "pre-encoder-queue"));
     ElementHandle encoder(gst_element_factory_make("x264enc", "h264-encoder"));
@@ -311,20 +342,63 @@ bool wcam_app::append_preview_processing_chain(
             "'gstreamer1.0-plugins-bad' (run 'make setup').";
         return false;
     }
-    ElementHandle decoder(
-        gst_element_factory_make("avdec_h264", "h264-decoder"));
-    if (!decoder) {
-        error = "GStreamer could not create the 'avdec_h264' element. Install "
-            "'gstreamer1.0-libav' (run 'make setup').";
-        return false;
+    ElementHandle decoder;
+    ElementHandle decoder_queue;
+    ElementHandle display_converter;
+    if (output != nullptr) {
+        decoder.reset(
+            gst_element_factory_make("avdec_h264", "h264-decoder"));
+        if (!decoder) {
+            error = "GStreamer could not create the 'avdec_h264' element. "
+                "Install 'gstreamer1.0-libav' (run 'make setup').";
+            return false;
+        }
+        decoder_queue.reset(
+            gst_element_factory_make("queue", "pre-decoder-queue"));
+        display_converter.reset(
+            gst_element_factory_make("videoconvert", "display-converter"));
+        if (!decoder_queue || !display_converter) {
+            error = "GStreamer could not create the local display elements.";
+            return false;
+        }
     }
-    ElementHandle decoder_queue(
-        gst_element_factory_make("queue", "pre-decoder-queue"));
-    ElementHandle display_converter(
-        gst_element_factory_make("videoconvert", "display-converter"));
-    if (!encoder_queue || !decoder_queue || !display_converter) {
+    ElementHandle encoded_tee;
+    ElementHandle web_queue;
+    ElementHandle web_valve;
+    ElementHandle h264_payloader;
+    ElementHandle webrtc;
+    if (web_stream != nullptr) {
+        if (output != nullptr) {
+            encoded_tee.reset(
+                gst_element_factory_make("tee", "h264-output-tee"));
+        }
+        web_queue.reset(gst_element_factory_make("queue", "web-stream-queue"));
+        web_valve.reset(gst_element_factory_make("valve", "web-stream-valve"));
+        h264_payloader.reset(
+            gst_element_factory_make("rtph264pay", "web-h264-payloader"));
+        webrtc.reset(gst_element_factory_make("webrtcbin", "web-rtc"));
+        if ((output != nullptr && !encoded_tee) || !web_queue || !web_valve
+            || !h264_payloader || !webrtc) {
+            error = "GStreamer could not create the WebRTC stream elements. "
+                "Install 'gstreamer1.0-plugins-bad' and "
+                "'gstreamer1.0-nice' (run 'make setup').";
+            return false;
+        }
+        g_object_set(web_valve.get(), "drop", TRUE, nullptr);
+        g_object_set(
+            h264_payloader.get(),
+            "pt",
+            96,
+            "config-interval",
+            -1,
+            nullptr);
+        web_stream->webrtc = webrtc.get();
+        web_stream->valve = web_valve.get();
+        web_stream->payloader = h264_payloader.get();
+    }
+    if (!encoder_queue) {
         error = "GStreamer could not create the elements required for the "
-            "H.264 display pipeline.";
+            "H.264 processing pipeline.";
         return false;
     }
 
@@ -333,12 +407,19 @@ bool wcam_app::append_preview_processing_chain(
         inversion_input_converter.get();
     GstElement* encoder_input_converter_element =
         encoder_input_converter.get();
+    GstElement* web_encoder_caps_filter_element =
+        web_encoder_caps_filter.get();
     GstElement* encoder_queue_element = encoder_queue.get();
     GstElement* encoder_element = encoder.get();
     GstElement* parser_element = parser.get();
     GstElement* decoder_queue_element = decoder_queue.get();
     GstElement* decoder_element = decoder.get();
     GstElement* display_converter_element = display_converter.get();
+    GstElement* encoded_tee_element = encoded_tee.get();
+    GstElement* web_queue_element = web_queue.get();
+    GstElement* web_valve_element = web_valve.get();
+    GstElement* h264_payloader_element = h264_payloader.get();
+    GstElement* webrtc_element = webrtc.get();
     GstElement* tee_element = tee.get();
     GstElement* raw_queue_element = raw_queue.get();
     GstElement* valve_element = valve.get();
@@ -365,12 +446,19 @@ bool wcam_app::append_preview_processing_chain(
         || !add_element(bin, scale_caps_filter)
         || (viewport_compositor && !add_element(bin, viewport_compositor))
         || !add_element(bin, encoder_input_converter)
+        || (web_encoder_caps_filter
+            && !add_element(bin, web_encoder_caps_filter))
         || !add_element(bin, encoder_queue)
         || !add_element(bin, encoder)
         || !add_element(bin, parser)
-        || !add_element(bin, decoder_queue)
-        || !add_element(bin, decoder)
-        || !add_element(bin, display_converter)) {
+        || (decoder_queue && !add_element(bin, decoder_queue))
+        || (decoder && !add_element(bin, decoder))
+        || (display_converter && !add_element(bin, display_converter))
+        || (encoded_tee && !add_element(bin, encoded_tee))
+        || (web_queue && !add_element(bin, web_queue))
+        || (web_valve && !add_element(bin, web_valve))
+        || (h264_payloader && !add_element(bin, h264_payloader))
+        || (webrtc && !add_element(bin, webrtc))) {
         error = "GStreamer could not add a video processing element to the "
             "preview pipeline.";
         return false;
@@ -466,12 +554,47 @@ bool wcam_app::append_preview_processing_chain(
     if (!link_next(elements.scale_caps_filter, "the output viewport capsfilter")
         || !link_next(
             encoder_input_converter_element,
-            "the encoder input videoconvert")
-        || !link_next(encoder_queue_element, "the encoder-stage queue")
+            "the encoder input videoconvert")) {
+        return false;
+    }
+    if (web_encoder_caps_filter_element
+        && !link_next(
+            web_encoder_caps_filter_element,
+            "the WebRTC I420 encoder format")) {
+        return false;
+    }
+    if (!link_next(encoder_queue_element, "the encoder-stage queue")
         || !link_next(encoder_element, "the H.264 encoder")
-        || !link_next(parser_element, "the H.264 parser")
-        || !link_next(decoder_queue_element, "the decoder-stage queue")
-        || !link_next(decoder_element, "the H.264 decoder")
+        || !link_next(parser_element, "the H.264 parser")) {
+        return false;
+    }
+    if (web_stream != nullptr) {
+        if (output != nullptr) {
+            if (!link_next(encoded_tee_element, "the H.264 output tee")
+                || !gst_element_link(
+                    encoded_tee_element,
+                    decoder_queue_element)
+                || !gst_element_link(encoded_tee_element, web_queue_element)) {
+                error = "GStreamer could not link the H.264 output branches.";
+                return false;
+            }
+            tail = decoder_queue_element;
+        } else if (!link_next(web_queue_element, "the WebRTC output queue")) {
+            return false;
+        }
+        if (!gst_element_link(web_queue_element, web_valve_element)
+            || !gst_element_link(web_valve_element, h264_payloader_element)
+            || !gst_element_link(h264_payloader_element, webrtc_element)) {
+            error = "GStreamer could not link the WebRTC H.264 output branch.";
+            return false;
+        }
+        if (output == nullptr) {
+            return true;
+        }
+    } else if (!link_next(decoder_queue_element, "the decoder-stage queue")) {
+        return false;
+    }
+    if (!link_next(decoder_element, "the H.264 decoder")
         || !link_next(display_converter_element, "the display videoconvert")
         || !link_next(output, "the video sink")) {
         return false;
@@ -513,7 +636,7 @@ bool wcam_app::toggle_color_inversion(
         || elements.inversion_valve == nullptr) {
         status = "Color inversion is unavailable: install "
             "'gstreamer1.0-plugins-bad' and 'frei0r-plugins' "
-            "(run 'make setup') and run the preview in a terminal.";
+            "(run 'make setup') and enable interactive controls.";
         return false;
     }
 

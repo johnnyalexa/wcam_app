@@ -1,4 +1,5 @@
 #include "wcam_app/video_preview.hpp"
+#include "wcam_app/web_stream.hpp"
 
 #include <gst/gst.h>
 
@@ -242,6 +243,7 @@ std::string describe_gstreamer_error(GstMessage* message)
 bool handle_terminal_input(
     TerminalInput& terminal,
     wcam_app::PreviewProcessingElements& processing,
+    wcam_app::WebStreamServer* web_server,
     std::string& error)
 {
     char input[32];
@@ -257,6 +259,9 @@ bool handle_terminal_input(
         case '=':
             if (wcam_app::adjust_output_scale(processing, 1, status, error)) {
                 g_print("%s\n", status.c_str());
+                if (web_server != nullptr) {
+                    web_server->publish_controls(status);
+                }
             } else {
                 g_printerr("%s\n", error.c_str());
                 error.clear();
@@ -266,6 +271,9 @@ bool handle_terminal_input(
         case '_':
             if (wcam_app::adjust_output_scale(processing, -1, status, error)) {
                 g_print("%s\n", status.c_str());
+                if (web_server != nullptr) {
+                    web_server->publish_controls(status);
+                }
             } else {
                 g_printerr("%s\n", error.c_str());
                 error.clear();
@@ -277,6 +285,9 @@ bool handle_terminal_input(
                 g_printerr("%s\n", status.c_str());
             } else {
                 g_print("%s\n", status.c_str());
+                if (web_server != nullptr) {
+                    web_server->publish_controls(status);
+                }
             }
             break;
         case 'v':
@@ -285,6 +296,9 @@ bool handle_terminal_input(
                 g_printerr("%s\n", status.c_str());
             } else {
                 g_print("%s\n", status.c_str());
+                if (web_server != nullptr) {
+                    web_server->publish_controls(status);
+                }
             }
             break;
         case 'i':
@@ -293,6 +307,9 @@ bool handle_terminal_input(
                 g_printerr("%s\n", status.c_str());
             } else {
                 g_print("%s\n", status.c_str());
+                if (web_server != nullptr) {
+                    web_server->publish_controls(status);
+                }
             }
             break;
         case 'q':
@@ -317,6 +334,7 @@ bool wcam_app::run_video_preview(
     CameraSourceElement source,
     CameraSourceCaps resolution_caps,
     const PreviewTransforms& transforms,
+    bool web_stream_enabled,
     std::string& error)
 {
     error.clear();
@@ -332,7 +350,8 @@ bool wcam_app::run_video_preview(
     }
 
     const bool resolution_requested = static_cast<bool>(resolution_caps);
-    const bool interactive_controls = isatty(STDIN_FILENO) != 0;
+    const bool interactive_controls =
+        isatty(STDIN_FILENO) != 0 || web_stream_enabled;
     bool jpeg_input = false;
     if (resolution_requested) {
         if (gst_caps_is_empty(resolution_caps.get())
@@ -393,18 +412,22 @@ bool wcam_app::run_video_preview(
         error = "GStreamer could not create the 'videoconvert' element.";
         return false;
     }
-    const char* sink_factory = select_video_sink_factory();
-    ElementHandle sink(gst_element_factory_make(sink_factory, "preview-sink"));
-    if (!sink && std::string(sink_factory) != "autovideosink") {
-        sink_factory = "autovideosink";
+    const char* sink_factory = nullptr;
+    ElementHandle sink;
+    if (!web_stream_enabled) {
+        sink_factory = select_video_sink_factory();
         sink.reset(gst_element_factory_make(sink_factory, "preview-sink"));
+        if (!sink && std::string(sink_factory) != "autovideosink") {
+            sink_factory = "autovideosink";
+            sink.reset(gst_element_factory_make(sink_factory, "preview-sink"));
+        }
+        if (!sink) {
+            error = "GStreamer could not create the '"
+                + std::string(sink_factory) + "' element.";
+            return false;
+        }
+        g_print("Using GStreamer video sink: %s\n", sink_factory);
     }
-    if (!sink) {
-        error = "GStreamer could not create the '" + std::string(sink_factory)
-            + "' element.";
-        return false;
-    }
-    g_print("Using GStreamer video sink: %s\n", sink_factory);
 
     GstElement* source_element = source.get();
     GstElement* caps_filter_element = caps_filter.get();
@@ -416,7 +439,7 @@ bool wcam_app::run_video_preview(
         || (caps_filter && !add_element(bin, caps_filter))
         || (decoder && !add_element(bin, decoder))
         || !add_element(bin, converter)
-        || !add_element(bin, sink)) {
+        || (sink && !add_element(bin, sink))) {
         error = "GStreamer could not add an element to the preview pipeline.";
         return false;
     }
@@ -453,6 +476,7 @@ bool wcam_app::run_video_preview(
         return false;
     }
     PreviewProcessingElements processing;
+    WebRtcStreamElements web_stream_elements;
     if (!append_preview_processing_chain(
             bin,
             converter_element,
@@ -460,8 +484,22 @@ bool wcam_app::run_video_preview(
             transforms,
             interactive_controls,
             processing,
-            error)) {
+            error,
+            web_stream_enabled ? &web_stream_elements : nullptr)) {
         return false;
+    }
+
+    std::unique_ptr<WebStreamServer> web_server;
+    if (web_stream_enabled) {
+        web_server = std::make_unique<WebStreamServer>(
+            bin,
+            web_stream_elements.webrtc,
+            web_stream_elements.valve,
+            web_stream_elements.payloader,
+            processing);
+        if (!web_server->start(error)) {
+            return false;
+        }
     }
 
     BusHandle bus(gst_element_get_bus(pipeline.get()));
@@ -500,7 +538,11 @@ bool wcam_app::run_video_preview(
     }
 
     while (!stop_requested) {
-        if (!handle_terminal_input(terminal, processing, error)) {
+        if (!handle_terminal_input(
+                terminal,
+                processing,
+                web_server.get(),
+                error)) {
             return false;
         }
         if (stop_requested) {
@@ -510,6 +552,9 @@ bool wcam_app::run_video_preview(
             bus.get(),
             100 * GST_MSECOND,
             static_cast<GstMessageType>(GST_MESSAGE_ERROR | GST_MESSAGE_EOS)));
+        if (web_server) {
+            web_server->dispatch();
+        }
         if (!message) {
             continue;
         }

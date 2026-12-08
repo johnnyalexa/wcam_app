@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wcam_app live stream</title>
+  <style>
+    body { font: 16px system-ui, sans-serif; margin: 2rem auto; max-width: 900px; padding: 0 1rem; }
+    video { background: #111; max-width: 100%; width: 800px; }
+    button { font: inherit; margin: .35rem; padding: .5rem 1rem; }
+    #status, #control-status { color: #444; }
+  </style>
+</head>
+<body>
+  <h1>wcam_app live stream</h1>
+  <p>Connect to the local camera preview. Only one browser viewer is supported.</p>
+  <button id="connect">Connect</button>
+  <p id="status">Not connected.</p>
+  <fieldset id="controls" disabled>
+    <legend>Video controls</legend>
+    <p>Scale: <output id="scale-value">100%</output></p>
+    <button data-action="scale-down">Scale down</button>
+    <button data-action="scale-up">Scale up</button>
+    <button data-action="flip-horizontal" aria-pressed="false">Flip horizontal: off</button>
+    <button data-action="flip-vertical" aria-pressed="false">Flip vertical: off</button>
+    <button data-action="invert" aria-pressed="false">Invert: off</button>
+    <p id="control-status">Controls are unavailable until connected.</p>
+  </fieldset>
+  <video id="video" autoplay playsinline controls></video>
+  <script>
+    const button = document.querySelector("#connect");
+    const status = document.querySelector("#status");
+    const video = document.querySelector("#video");
+    const controls = document.querySelector("#controls");
+    const controlStatus = document.querySelector("#control-status");
+    const scaleValue = document.querySelector("#scale-value");
+    const controlButtons = [...controls.querySelectorAll("[data-action]")];
+    let peer;
+    let socket;
+
+    function setStatus(message) {
+      status.textContent = message;
+    }
+
+    function disconnect() {
+      if (socket) {
+        socket.close();
+        socket = null;
+      }
+      if (peer) {
+        peer.close();
+        peer = null;
+      }
+      video.srcObject = null;
+      controls.disabled = true;
+      button.disabled = false;
+      button.textContent = "Connect";
+    }
+
+    async function connect() {
+      button.disabled = true;
+      setStatus("Connecting to the app...");
+      let offerSent = false;
+      let pendingLocalIce = [];
+      let pendingRemoteIce = [];
+      const currentPeer = new RTCPeerConnection({ iceServers: [] });
+      peer = currentPeer;
+      currentPeer.addTransceiver("video", { direction: "recvonly" });
+      currentPeer.ontrack = event => {
+        video.srcObject = event.streams[0] || new MediaStream([event.track]);
+        setStatus("Receiving video.");
+      };
+      currentPeer.onconnectionstatechange = () => {
+        setStatus(`WebRTC: ${currentPeer.connectionState}`);
+        if (peer !== currentPeer) return;
+        if (currentPeer.connectionState === "connected") {
+          button.disabled = false;
+          button.textContent = "Disconnect";
+          controls.disabled = false;
+        } else if (currentPeer.connectionState === "failed"
+            || currentPeer.connectionState === "closed") {
+          disconnect();
+        }
+      };
+
+      const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
+      const currentSocket = new WebSocket(`${wsProtocol}//${location.host}/signal`);
+      socket = currentSocket;
+      const sendCurrent = message => {
+        if (currentSocket.readyState === WebSocket.OPEN) {
+          currentSocket.send(JSON.stringify(message));
+        }
+      };
+      for (const controlButton of controlButtons) {
+        controlButton.onclick = () => sendCurrent({
+          type: "control",
+          action: controlButton.dataset.action
+        });
+      }
+      currentSocket.onopen = async () => {
+        try {
+          const offer = await currentPeer.createOffer();
+          await currentPeer.setLocalDescription(offer);
+          sendCurrent({ type: "offer", sdp: currentPeer.localDescription.sdp });
+          offerSent = true;
+          for (const candidate of pendingLocalIce) sendCurrent(candidate);
+          pendingLocalIce = [];
+          setStatus("Offer sent; waiting for the app...");
+        } catch (error) {
+          setStatus(`Could not create offer: ${error.message}`);
+          if (peer === currentPeer) disconnect();
+        }
+      };
+      currentPeer.onicecandidate = event => {
+        if (!event.candidate) return;
+        const message = {
+          type: "ice",
+          candidate: event.candidate.candidate,
+          sdpMLineIndex: event.candidate.sdpMLineIndex
+        };
+        if (offerSent) sendCurrent(message);
+        else pendingLocalIce.push(message);
+      };
+      currentSocket.onmessage = async event => {
+        try {
+          const message = JSON.parse(event.data);
+          if (message.type === "answer") {
+            await currentPeer.setRemoteDescription({ type: "answer", sdp: message.sdp });
+            for (const candidate of pendingRemoteIce) {
+              await currentPeer.addIceCandidate(candidate);
+            }
+            pendingRemoteIce = [];
+            setStatus("Negotiating media connection...");
+          } else if (message.type === "ice") {
+            const candidate = {
+              candidate: message.candidate,
+              sdpMLineIndex: message.sdpMLineIndex
+            };
+            if (currentPeer.remoteDescription) await currentPeer.addIceCandidate(candidate);
+            else pendingRemoteIce.push(candidate);
+          } else if (message.type === "controls") {
+            scaleValue.value = `${message.scalePercent}%`;
+            for (const [action, enabled, label] of [
+              ["flip-horizontal", message.flipHorizontal, "Flip horizontal"],
+              ["flip-vertical", message.flipVertical, "Flip vertical"],
+              ["invert", message.invert, "Invert"]
+            ]) {
+              const controlButton =
+                controls.querySelector(`[data-action="${action}"]`);
+              controlButton.setAttribute("aria-pressed", String(enabled));
+              controlButton.textContent = `${label}: ${enabled ? "on" : "off"}`;
+            }
+            controls.querySelector('[data-action="flip-horizontal"]').disabled =
+              !message.canFlip;
+            controls.querySelector('[data-action="flip-vertical"]').disabled =
+              !message.canFlip;
+            controls.querySelector('[data-action="invert"]').disabled =
+              !message.canInvert;
+            controls.querySelector('[data-action="scale-down"]').disabled =
+              !message.canScale;
+            controls.querySelector('[data-action="scale-up"]').disabled =
+              !message.canScale;
+            controlStatus.textContent = message.status;
+          } else if (message.type === "control-error") {
+            controlStatus.textContent = message.message;
+          } else if (message.type === "error") {
+            setStatus(message.message);
+            if (peer === currentPeer) disconnect();
+          }
+        } catch (error) {
+          setStatus(`Signaling failed: ${error.message}`);
+          if (peer === currentPeer) disconnect();
+        }
+      };
+      currentSocket.onerror = () => setStatus("Signaling socket error.");
+      currentSocket.onclose = () => {
+        if (socket === currentSocket && peer === currentPeer
+            && currentPeer.connectionState !== "connected") {
+          setStatus("Signaling connection closed.");
+          disconnect();
+        }
+      };
+    }
+
+    button.addEventListener("click", () => {
+      if (peer) disconnect();
+      else connect();
+    });
+  </script>
+</body>
+</html>

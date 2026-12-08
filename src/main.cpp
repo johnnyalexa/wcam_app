@@ -66,6 +66,7 @@ void print_help(std::ostream& output)
            << "  --flip-vertically              Flip the preview vertically\n"
            << "  --flip-horizontally            Flip the preview horizontally\n"
            << "  --invert                       Invert preview colors\n"
+           << "  --web                          Enable the local WebRTC page at port 8080\n"
            << "\n"
            << "Resolution requests are checked against the selected camera's capabilities.\n"
            << "Input indexes are 1-based; without --input set, the first source is used.\n"
@@ -141,7 +142,8 @@ std::string list_camera_resolutions(
 int start_preview(
     std::size_t selected_index,
     const std::optional<wcam_app::CameraResolution>& requested_resolution,
-    const wcam_app::PreviewTransforms& transforms)
+    const wcam_app::PreviewTransforms& transforms,
+    bool web_stream_enabled)
 {
     wcam_app::CameraSourceInfo source_info;
     const std::vector<wcam_app::CameraResolution> preferred_resolutions{
@@ -194,6 +196,7 @@ int start_preview(
             std::move(source),
             std::move(resolution_caps),
             transforms,
+            web_stream_enabled,
             error)) {
         return print_error(error);
     }
@@ -233,13 +236,14 @@ int main(int argc, char* argv[])
     gst_init(&argc, &argv);
 
     if (argc == 1) {
-        return start_preview(0, std::nullopt, {});
+        return start_preview(0, std::nullopt, {}, false);
     }
 
     std::vector<std::string> actions;
     std::optional<std::size_t> preview_index;
     std::optional<wcam_app::CameraResolution> requested_resolution;
     wcam_app::PreviewTransforms transforms;
+    bool web_stream_enabled = false;
     for (int i = 1; i < argc; ++i) {
         const std::string argument(argv[i]);
 
@@ -249,6 +253,8 @@ int main(int argc, char* argv[])
             transforms.flip_horizontally = true;
         } else if (argument == "--invert") {
             transforms.invert = true;
+        } else if (argument == "--web") {
+            web_stream_enabled = true;
         } else if (argument == "--input") {
             if (i + 1 >= argc || argv[i + 1][0] == '-') {
                 return print_error(
@@ -338,7 +344,8 @@ int main(int argc, char* argv[])
         || transforms.flip_horizontally || transforms.invert;
     if (preview_index.has_value()
         || requested_resolution.has_value()
-        || transformations_requested) {
+        || transformations_requested
+        || web_stream_enabled) {
         if (!actions.empty()) {
             return print_error(
                 "Camera queries cannot be combined with options that start "
@@ -347,7 +354,8 @@ int main(int argc, char* argv[])
         return start_preview(
             preview_index.value_or(0),
             requested_resolution,
-            transforms);
+            transforms,
+            web_stream_enabled);
     }
 
     for (const std::string& action : actions) {

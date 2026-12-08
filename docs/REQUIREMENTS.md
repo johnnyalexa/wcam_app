@@ -15,8 +15,9 @@ Misc: A compiled programming language shall be used and ideally Linux for the ho
 ```
 
 **Status:** Core camera preview, transformations, and the H.264
-encode/decode-to-display path are implemented; end-to-end frame-rate
-validation remains open.
+encode/decode-to-display path are implemented. The optional `--web` browser
+stream has been visually confirmed locally; end-to-end frame-rate validation
+and WSL browser connectivity remain open.
 **Source:** `plan.md` and the original project challenge
 **Purpose:** Record each requirement, its current interpretation, and its
 dependencies before implementation begins.
@@ -27,8 +28,10 @@ checks transform output; the interactive test drives a real 640x480 camera
 preview and checks control/status output, but does not capture its rendered
 pixels. The preview encodes transformed raw frames as H.264, then decodes them
 for display. The synthetic test verifies negotiated H.264 caps and checks
-transformed output pixels after decoding. Frame-rate evidence exists for
-separate GStreamer pipelines, not the complete application path.
+transformed output pixels after decoding. Optional WebRTC signaling and an
+RTP/H.264 output path are implemented and have been visually confirmed in a
+local browser. Frame-rate evidence exists for separate GStreamer pipelines,
+not the complete application path.
 
 ## Functional requirements
 
@@ -417,7 +420,7 @@ not comparing captured camera pixels.
 </details>
 
 <details>
-<summary>FR-05 — H.264 output · Status: Implemented for local encode/decode/display; no separate stream output</summary>
+<summary>FR-05 — H.264 output · Status: Implemented for local display and optional WebRTC stream</summary>
 
 **Original wording**
 
@@ -425,15 +428,17 @@ not comparing captured camera pixels.
 
 **Interpretation**
 
-Encode the processed video as H.264, then decode it to raw frames for local
-screen display. The encoded bitstream is internal to the preview pipeline; it
-is not currently saved or sent to a separate consumer.
+Encode the processed video as H.264. By default, decode it to raw frames for
+local screen display. With `--web`, send the H.264 stream to a browser over
+WebRTC instead of starting the local display branch.
 
 **Prerequisites**
 
 - [x] Select an available H.264 encoder plugin and confirm it accepts the
   processed video format.
 - [x] Use the encoded stream for local display by decoding it before the sink.
+- [x] Offer an optional browser output without changing the default local
+  display behavior.
 
 **Manual validation**
 
@@ -483,17 +488,19 @@ application's synthetic processing test also checks negotiated H.264 caps.
 - [x] The transformed video is encoded as H.264 between the encoder and
   decoder before being displayed.
 
-**Implementation:** The processing chain uses `x264enc`, `h264parse`, and
-`avdec_h264` between the raw-frame transforms and the screen sink. The encoder
-uses the `ultrafast` preset, zero-latency tuning, and a 2000 kbit/s target.
-Queues separate encoder and decoder streaming threads. The encoded bitstream
-is internal to the local display path, not exposed as a separate output.
+**Implementation:** The processing chain uses `x264enc` and `h264parse` after
+the raw-frame transforms. In default mode, `avdec_h264` decodes the stream for
+the screen sink. In `--web` mode, the H.264 stream is packetized as RTP and
+sent through `webrtcbin`; local H.264 decoding and display are omitted. The
+encoder uses the `ultrafast` preset, zero-latency tuning, and a 2000 kbit/s
+target.
 
 **Validation evidence:** The synthetic processing test checks that the
 decoder receives `video/x-h264`, that encoder and decoder run on distinct
 queue threads, and that transformed frames remain viewable after decoding.
-The live interactive camera test also exercises the codec path. A full
-application frame-rate benchmark remains pending under FR-07.
+The live interactive camera test also exercises the codec path. The WebRTC
+output has been visually confirmed in a local browser. A full application
+frame-rate benchmark remains pending under FR-07.
 
 </details>
 
@@ -552,9 +559,10 @@ preview sink active while it changes scale, flips, and inversion, then quits
 cleanly. The test verifies console status, not captured camera pixels; the
 synthetic test checks transformed pixels after H.264 decode.
 
-**First-release scope:** Display the camera video in a native local window.
-Browser-based presentation is deferred to a future release. The relationship
-H.264 encoding and decoding now occur before native display under FR-05.
+**First-release scope:** By default, display the camera video in a native
+local window. The optional browser stream is an additional project feature,
+enabled with `--web`; that mode replaces the native window and sends the
+encoded stream directly to the browser.
 
 </details>
 
@@ -631,9 +639,10 @@ The original challenge requires both H.264 output and screen display, but does
 not specify how those relate. A screen sink consumes displayable video frames;
 an H.264 encoder produces a compressed bitstream.
 
-**Current implementation:** encode the transformed frames as H.264, then
-decode them to raw frames for the local screen sink. The encoded bitstream is
-not currently written to a file or delivered over a network.
+**Current implementation:** encode the transformed frames as H.264. By
+default, decode them to raw frames for the local screen sink. With `--web`,
+send the encoded stream as RTP over WebRTC instead; the native display decoder
+and sink are not started.
 
 ```text
 Camera
@@ -641,13 +650,31 @@ Camera
   -> Scale / invert / flip
   -> H.264 encode
   -> H.264 parse
-  -> H.264 decode
-  -> Convert to sink-compatible raw frames
-  -> Native screen sink
+  -> H.264 decode -> Convert -> Native screen sink (default)
+
+With --web:
+  -> RTP packetization -> WebRTC browser viewer
 ```
 
-An independent file, network, or other H.264 output branch is not implemented;
-the original requirement does not specify such a consumer.
+An optional RTP/WebRTC output exposes the stream to one connected browser when
+started with `--web`. File recording and other output consumers remain outside
+the current scope.
+
+## Optional browser stream
+
+The original challenge does not require browser output. As an additional
+feature, `--web` starts an HTTP page and WebSocket signaling endpoint at
+`http://localhost:8080/` and replaces the native screen preview. The viewer
+must connect explicitly; only one browser viewer is supported, and media is
+sent only while a peer connection is established. The page exposes scale,
+flip, and inversion controls, while terminal controls remain available when
+the app is run interactively. The server listens on the local host. Browser
+media was verified locally; connectivity from a Windows browser to a
+WSL-hosted app remains unvalidated.
+
+The build requires GStreamer WebRTC/SDP development libraries, JSON-GLib,
+libsoup 3 (preferred) or libsoup 2, and the GStreamer NICE runtime plugin.
+`make setup` installs these dependencies.
 
 ## Original constraints and current project choices
 
@@ -665,13 +692,15 @@ the original requirement does not specify such a consumer.
 - A command-line interface for configuring runs and test cases. The current
   prototype uses `--input get` and `--input set INDEX`, `--resolution get`
   and `--resolution set WIDTHxHEIGHT`,
-  `--flip-vertically`, `--flip-horizontally`, and `--invert`. Camera inputs
+  `--flip-vertically`, `--flip-horizontally`, `--invert`, and `--web`. Camera inputs
   are discovered through GStreamer; `--input set INDEX` starts a preview, and
   the first discovered source is used by default. `--resolution get` queries
   the first source's discrete capture sizes; `--resolution set` applies an
   exact capture size when supported by the selected camera.
   Camera discovery, preview, resolution selection, scaling, inversion, flips,
-  and the H.264 encode/decode display path are implemented.
+  the H.264 encode/decode display path, and optional `--web` browser stream are
+  implemented. `--web` replaces the native screen sink and offers browser
+  controls for scaling, flips, and inversion.
 - An explicit `make setup` command for installing Linux dependencies;
   `make build` will not install packages automatically.
 
@@ -692,8 +721,8 @@ display sink.
 Frame-rate validation measures the end-to-end camera-to-screen path, not just
 the camera's nominal frame rate.
 
-These are logical dependencies; the current local display path encodes then
-decodes the transformed video. No separate encoded-stream consumer is selected.
+These are logical dependencies; default local display encodes then decodes
+the transformed video, while `--web` provides an RTP/WebRTC browser consumer.
 
 ## Open questions for review
 
@@ -714,6 +743,6 @@ local display; a separate encoded output is not currently in scope.
 
 ## Deferred beyond the first release
 
-- Browser-based streaming and interactive web controls.
+- Remote camera controls.
 - File recording and network streaming.
 - Camera setup and benchmark scripts.

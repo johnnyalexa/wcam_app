@@ -22,6 +22,7 @@ output="$("$app" --help)"
 assert_contains "$output" "Usage: wcam_app" "--help"
 assert_contains "$output" "--input set <INDEX>" "--help"
 assert_contains "$output" "--invert" "--help"
+assert_contains "$output" "--web" "--help"
 
 input_output="$("$app" --input get)"
 assert_contains "$input_output" "Available camera inputs:" "--input get"
@@ -130,5 +131,14 @@ fi
 [[ "$status" -eq 2 ]] || fail "invalid transformed dimensions returned status $status"
 assert_contains "$output" "Invalid resolution '0x600'" \
     "invalid dimensions with transform options"
+
+if output="$("$app" --web --input get 2>&1)"; then
+    fail "--web was allowed alongside a camera query"
+else
+    status=$?
+fi
+[[ "$status" -eq 2 ]] || fail "--web with camera query returned status $status"
+assert_contains "$output" "Camera queries cannot be combined" \
+    "--web with camera query"
 
 printf 'CLI tests passed.\n'

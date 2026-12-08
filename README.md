@@ -12,9 +12,9 @@ video while preserving the input frame rate as much as possible.
 The app currently discovers cameras, displays a live preview, and can request
 a capture size supported by the selected camera. Horizontal and vertical
 flips and color inversion can be applied to the live preview. Output frames
-can also be scaled interactively. The processed frames are encoded as H.264
-and decoded again for local display; the encoded stream is not currently saved
-or sent to another consumer.
+can also be scaled interactively. The processed frames are encoded as H.264;
+the default mode decodes them for local display, while `--web` sends the
+encoded stream to one connected browser viewer over WebRTC instead.
 
 ## Dependencies
 
@@ -24,6 +24,8 @@ or sent to another consumer.
 - GStreamer 1.x development packages and runtime plugins
 - H.264 runtime plugins: `x264enc`, `h264parse`, and `avdec_h264` (installed
   by `make setup`)
+- WebRTC plugins and development libraries for the optional `--web` feature
+  (installed by `make setup`)
 - pkg-config, Make, and V4L2 utilities
 
 On Ubuntu or Debian, install the build and runtime dependencies with:
@@ -92,6 +94,7 @@ The app accepts these options:
 ./build/wcam_app --resolution get
 ./build/wcam_app --resolution set 640x480
 ./build/wcam_app --flip-vertically --flip-horizontally --invert
+./build/wcam_app --web
 ```
 
 `--input get` lists video sources discovered by GStreamer. Use the 1-based
@@ -121,6 +124,16 @@ then converts them back to a sink-compatible format. The runtime dependencies
 are installed by `make setup`; if inversion is unavailable, check for
 `frei0r-filter-invert0r` with `gst-inspect-1.0`.
 
+Pass `--web` to start a local web page and WebRTC signaling endpoint at
+`http://localhost:8080/`. Open the page in a browser and select **Connect**;
+the browser is not opened automatically. In this mode, the browser replaces
+the native preview window, and the stream is sent only while its single
+supported browser viewer is connected. The page provides controls for scale,
+horizontal/vertical flip, and color inversion; the terminal shortcuts remain
+available when the app is run interactively. The server listens on the local
+machine only. WebRTC connectivity from a browser outside the Linux host
+(including WSL host/browser setups) has not yet been validated.
+
 When the app is connected to a terminal, you can also change the running
 preview interactively:
 
@@ -135,11 +148,10 @@ preview interactively:
 
 Keep the terminal focused while typing controls. `Ctrl+C` remains available.
 If stdin is not a terminal, only startup options and Ctrl+C are available.
-After the transforms, raw frames pass through `x264enc` and `h264parse`, then
-`avdec_h264` decodes them back to raw frames for the screen sink. GStreamer
-queues put the encoder and decoder on separate streaming threads. The H.264
-bitstream is currently internal to the preview pipeline; it is not saved or
-streamed elsewhere.
+After the transforms, raw frames pass through `x264enc` and `h264parse`.
+Without `--web`, `avdec_h264` decodes them back to raw frames for the native
+screen sink. With `--web`, the encoded stream is packetized as RTP for WebRTC
+and the local H.264 decoder and display sink are not started.
 
 Remove compiled outputs with:
 
@@ -165,6 +177,8 @@ pixels, returns to the original size with `-`, and remains inside a fixed
 checks pixel-level horizontal and vertical flipping with inversion both off
 and on. It also checks that the decoder receives negotiated H.264 caps and
 that the encoder and decoder run on separate GStreamer queue threads.
+The browser WebRTC path is validated manually; the automated suite does not
+open a browser peer.
 
 The `interactive_controls` shell test starts the real preview at 640x480 in a
 pseudo terminal, sends the controls, and checks their console messages. It
@@ -194,5 +208,7 @@ The app can discover camera sources and display a live preview from the first
 source or a selected index. It can query and request capture modes supported
 by the selected camera. It can also scale the output frames interactively,
 invert colors, and flip the preview horizontally and/or vertically. H.264
-encoding and decoding are enabled before local display. The encoded stream is
-not yet exposed as a file or network output.
+encoding and decoding are enabled before local display. The optional `--web`
+mode sends the encoded video to one connected browser over WebRTC instead of
+local screen output. Browser video has been confirmed locally; connectivity
+from WSL has not yet been manually validated.

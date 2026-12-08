@@ -12,15 +12,38 @@ pkg_check_modules(
     REQUIRED
     IMPORTED_TARGET
     gstreamer-1.0
+    gstreamer-webrtc-1.0
+    gstreamer-sdp-1.0
 )
+pkg_check_modules(
+    JSON_GLIB
+    REQUIRED
+    IMPORTED_TARGET
+    json-glib-1.0
+)
+pkg_check_modules(LIBSOUP3 QUIET IMPORTED_TARGET libsoup-3.0)
+if(LIBSOUP3_FOUND)
+    set(LIBSOUP_TARGET PkgConfig::LIBSOUP3)
+else()
+    pkg_check_modules(LIBSOUP2 REQUIRED IMPORTED_TARGET libsoup-2.4)
+    set(LIBSOUP_TARGET PkgConfig::LIBSOUP2)
+endif()
 
 option(BUILD_TESTING "Build test executables" OFF)
+
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/web")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/web/index.html"
+    "${CMAKE_CURRENT_BINARY_DIR}/web/index.html"
+    COPYONLY
+)
 
 add_executable(wcam_app
     src/camera_sources.cpp
     src/main.cpp
     src/video_processing.cpp
     src/video_preview.cpp
+    src/web_stream.cpp
 )
 
 target_include_directories(wcam_app
@@ -31,6 +54,17 @@ target_include_directories(wcam_app
 target_link_libraries(wcam_app
     PRIVATE
         PkgConfig::GSTREAMER
+        PkgConfig::JSON_GLIB
+        ${LIBSOUP_TARGET}
+)
+
+if(LIBSOUP3_FOUND)
+    target_compile_definitions(wcam_app PRIVATE WCAM_USE_LIBSOUP3)
+endif()
+
+target_compile_definitions(wcam_app
+    PRIVATE
+        WCAM_WEB_PAGE_PATH="${CMAKE_CURRENT_BINARY_DIR}/web/index.html"
 )
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

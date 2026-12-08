@@ -31,6 +31,12 @@ struct PreviewProcessingElements {
     double scale_factor = 1.0;
 };
 
+struct WebRtcStreamElements {
+    GstElement* webrtc = nullptr;
+    GstElement* valve = nullptr;
+    GstElement* payloader = nullptr;
+};
+
 bool append_preview_processing_chain(
     GstBin* bin,
     GstElement* input,
@@ -38,7 +44,8 @@ bool append_preview_processing_chain(
     const PreviewTransforms& transforms,
     bool interactive_controls,
     PreviewProcessingElements& elements,
-    std::string& error);
+    std::string& error,
+    WebRtcStreamElements* web_stream = nullptr);
 
 bool toggle_horizontal_flip(
     PreviewProcessingElements& elements,
