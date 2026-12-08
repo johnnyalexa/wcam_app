@@ -66,7 +66,7 @@ void print_help(std::ostream& output)
            << "  --flip-vertically              Flip the preview vertically\n"
            << "  --flip-horizontally            Flip the preview horizontally\n"
            << "  --invert                       Invert preview colors\n"
-           << "  --web                          Enable the local WebRTC page at port 8080\n"
+           << "  --web                          Enable the local WebRTC page (starting at port 8080)\n"
            << "\n"
            << "Resolution requests are checked against the selected camera's capabilities.\n"
            << "Input indexes are 1-based; without --input set, the first source is used.\n"

@@ -2,6 +2,7 @@
 
 #define GST_USE_UNSTABLE_API
 
+#include <gio/gio.h>
 #include <gst/sdp/gstsdpmessage.h>
 #include <gst/webrtc/webrtc.h>
 #include <json-glib/json-glib.h>
@@ -12,7 +13,8 @@
 
 namespace {
 
-constexpr guint web_port = 8080;
+constexpr guint first_web_port = 8080;
+constexpr guint last_web_port = 65535;
 
 struct PendingIceMessage {
     SoupWebsocketConnection* connection;
@@ -401,7 +403,7 @@ struct wcam_app::WebStreamServer::Impl {
             return;
         }
         g_print("WebRTC browser connected to signaling.\n");
-        self->publish_controls("Connected to browser controls.");
+        self->publish_controls("Signaling connected; waiting for media.");
     }
 
     static void handle_message(
@@ -815,24 +817,44 @@ struct wcam_app::WebStreamServer::Impl {
             handle_websocket,
             this,
             nullptr);
-        GError* listen_error = nullptr;
-        if (!soup_server_listen_local(
-                server,
-                web_port,
-                static_cast<SoupServerListenOptions>(0),
-                &listen_error)) {
-            error = "Could not listen on http://localhost:"
-                + std::to_string(web_port) + ": "
-                + (listen_error != nullptr
-                        ? listen_error->message
-                        : "unknown listener error")
-                + ".";
+        guint selected_port = 0;
+        for (guint port = first_web_port; port <= last_web_port; ++port) {
+            GError* listen_error = nullptr;
+            if (soup_server_listen_local(
+                    server,
+                    port,
+                    static_cast<SoupServerListenOptions>(0),
+                    &listen_error)) {
+                selected_port = port;
+                break;
+            }
+
+            if (listen_error == nullptr
+                || !g_error_matches(
+                    listen_error,
+                    G_IO_ERROR,
+                    G_IO_ERROR_ADDRESS_IN_USE)) {
+                error = "Could not listen on http://localhost:"
+                    + std::to_string(port) + ": "
+                    + (listen_error != nullptr
+                            ? listen_error->message
+                            : "unknown listener error")
+                    + ".";
+                g_clear_error(&listen_error);
+                return false;
+            }
             g_clear_error(&listen_error);
+        }
+
+        if (selected_port == 0) {
+            error = "No available local web port from "
+                + std::to_string(first_web_port) + " through "
+                + std::to_string(last_web_port) + ".";
             return false;
         }
 
         connect_webrtc_signals();
-        g_print("Web viewer: http://localhost:%u/\n", web_port);
+        g_print("Web viewer: http://localhost:%u/\n", selected_port);
         return true;
     }
 };

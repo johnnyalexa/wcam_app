@@ -668,10 +668,11 @@ the current scope.
 
 The original challenge does not require browser output. As an additional
 feature, `--web` starts an embedded HTTP page and WebSocket signaling endpoint
-at `http://localhost:8080/` and replaces the native screen preview; no
-separate web server is required. The viewer must connect explicitly; only one
-browser viewer is supported, and media is sent only while a peer connection is
-established. The page exposes scale, flip, and inversion controls, while
+at `http://localhost:8080/` or the next available port and replaces the native
+screen preview; the selected URL is printed, and no separate web server is
+required. The viewer must connect explicitly; only one browser viewer is
+supported, and media is sent only while a peer connection is established. The
+page exposes scale, flip, and inversion controls, while
 terminal controls remain available when the app is run interactively. It also
 counts frames presented by the browser and displays the observed playback
 FPS. This is not a measurement of camera capture FPS and does not enforce a

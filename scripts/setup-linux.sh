@@ -25,6 +25,7 @@ packages=(
     gstreamer1.0-x
     libjson-glib-dev
     frei0r-plugins
+    udev
     v4l-utils
 )
 
@@ -91,7 +92,7 @@ configure_wsl_camera_attachment()
         return
     fi
 
-    printf 'WSL detected. Attaching the Bison Integrated Camera makes it unavailable to Windows.\n'
+    printf 'WSL detected. Attaching a USB webcam makes it unavailable to Windows.\n'
     if ! read -r -p 'Attach the camera to WSL now? [Y/n] ' response; then
         response='n'
     fi

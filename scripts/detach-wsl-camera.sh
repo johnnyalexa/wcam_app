@@ -17,5 +17,8 @@ done
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 windows_script=$(wslpath -w "$script_dir/detach-wsl-camera.ps1")
-exec powershell.exe -NoProfile -ExecutionPolicy Bypass \
-    -File "$windows_script" "$@"
+powershell_args=(-NoProfile -ExecutionPolicy Bypass -File "$windows_script")
+if [[ -n "${CAMERA_BUSID:-}" ]]; then
+    powershell_args+=(-BusId "$CAMERA_BUSID")
+fi
+exec powershell.exe "${powershell_args[@]}" "$@"

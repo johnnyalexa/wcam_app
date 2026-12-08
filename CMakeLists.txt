@@ -11,9 +11,9 @@ pkg_check_modules(
     GSTREAMER
     REQUIRED
     IMPORTED_TARGET
-    gstreamer-1.0
-    gstreamer-webrtc-1.0
-    gstreamer-sdp-1.0
+    gstreamer-1.0>=1.16
+    gstreamer-webrtc-1.0>=1.16
+    gstreamer-sdp-1.0>=1.16
 )
 pkg_check_modules(
     JSON_GLIB

@@ -515,9 +515,14 @@ bool wcam_app::append_preview_processing_chain(
         }
     }
     if (elements.viewport_compositor != nullptr) {
-        GstPad* compositor_sink_pad = gst_element_request_pad_simple(
-            elements.viewport_compositor,
-            "sink_%u");
+        GstPad* compositor_sink_pad = nullptr;
+#if GST_CHECK_VERSION(1, 20, 0)
+        compositor_sink_pad = gst_element_request_pad_simple(
+            elements.viewport_compositor, "sink_%u");
+#else
+        compositor_sink_pad = gst_element_get_request_pad(
+            elements.viewport_compositor, "sink_%u");
+#endif
         GstPad* input_src_pad = gst_element_get_static_pad(tail, "src");
         if (compositor_sink_pad == nullptr || input_src_pad == nullptr) {
             if (compositor_sink_pad != nullptr) {

@@ -24,7 +24,7 @@ flowchart LR
     encoder --> rtp["RTP packetization"]
     rtp --> rtc["WebRTC"]
     rtc --> browser["Browser video viewer"]
-    app --> server["Embedded HTTP / WebSocket server<br/>localhost:8080"]
+    app --> server["Embedded HTTP / WebSocket server<br/>localhost:8080 or next free port"]
     server --> browser
 ```
 
@@ -54,8 +54,8 @@ H.264 encoding, native display, and optional browser delivery are implemented.
   requested transformations to a live preview. They can be combined with
   each other, `--input set`, and `--resolution set`.
 - `--web` starts the embedded local web server and WebRTC output, replacing
-  the native display sink. Open `http://localhost:8080/` and select **Connect**
-  to view the stream.
+  the native display sink. It uses port 8080 or the next available port and
+  prints the URL; open it and select **Connect** to view the stream.
 - When stdin is a terminal, `+` and `-` zoom the image by 10% per press around
   the center of a fixed preview area, `h`/`v` toggle flips, `i` toggles
   inversion, `q` quits, and `?` prints controls. Enlargement is cropped

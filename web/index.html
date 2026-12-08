@@ -85,7 +85,7 @@
       fps.textContent = "FPS: --";
     }
 
-    function disconnect() {
+    function disconnect(statusMessage = "Disconnected.") {
       if (socket) {
         socket.close();
         socket = null;
@@ -99,10 +99,12 @@
       controls.disabled = true;
       button.disabled = false;
       button.textContent = "Connect";
+      setStatus(statusMessage);
     }
 
     async function connect() {
-      button.disabled = true;
+      button.disabled = false;
+      button.textContent = "Cancel";
       setStatus("Connecting to the app...");
       let offerSent = false;
       let pendingLocalIce = [];
@@ -115,18 +117,27 @@
         startFpsCounter();
         setStatus("Receiving video.");
       };
+      const updateConnectionStatus = () => {
+        if (peer !== currentPeer) return;
+        setStatus(
+          `WebRTC: ${currentPeer.connectionState}; ICE: ${currentPeer.iceConnectionState}.`);
+      };
       currentPeer.onconnectionstatechange = () => {
-        setStatus(`WebRTC: ${currentPeer.connectionState}`);
         if (peer !== currentPeer) return;
         if (currentPeer.connectionState === "connected") {
-          button.disabled = false;
           button.textContent = "Disconnect";
           controls.disabled = false;
         } else if (currentPeer.connectionState === "failed"
             || currentPeer.connectionState === "closed") {
-          disconnect();
+          const failureMessage = currentPeer.connectionState === "failed"
+            ? `WebRTC connection failed (ICE: ${currentPeer.iceConnectionState}). Check UDP connectivity between the browser and WSL.`
+            : "WebRTC connection closed.";
+          disconnect(failureMessage);
+          return;
         }
+        updateConnectionStatus();
       };
+      currentPeer.oniceconnectionstatechange = updateConnectionStatus;
 
       const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
       const currentSocket = new WebSocket(`${wsProtocol}//${location.host}/signal`);
@@ -146,18 +157,20 @@
         try {
           const offer = await currentPeer.createOffer();
           await currentPeer.setLocalDescription(offer);
+          if (peer !== currentPeer) return;
           sendCurrent({ type: "offer", sdp: currentPeer.localDescription.sdp });
           offerSent = true;
           for (const candidate of pendingLocalIce) sendCurrent(candidate);
           pendingLocalIce = [];
           setStatus("Offer sent; waiting for the app...");
         } catch (error) {
-          setStatus(`Could not create offer: ${error.message}`);
-          if (peer === currentPeer) disconnect();
+          if (peer === currentPeer) {
+            disconnect(`Could not create offer: ${error.message}`);
+          }
         }
       };
       currentPeer.onicecandidate = event => {
-        if (!event.candidate) return;
+        if (peer !== currentPeer || !event.candidate) return;
         const message = {
           type: "ice",
           candidate: event.candidate.candidate,
@@ -167,15 +180,17 @@
         else pendingLocalIce.push(message);
       };
       currentSocket.onmessage = async event => {
+        if (peer !== currentPeer) return;
         try {
           const message = JSON.parse(event.data);
           if (message.type === "answer") {
             await currentPeer.setRemoteDescription({ type: "answer", sdp: message.sdp });
+            if (peer !== currentPeer) return;
             for (const candidate of pendingRemoteIce) {
               await currentPeer.addIceCandidate(candidate);
             }
             pendingRemoteIce = [];
-            setStatus("Negotiating media connection...");
+            updateConnectionStatus();
           } else if (message.type === "ice") {
             const candidate = {
               candidate: message.candidate,
@@ -221,14 +236,13 @@
       currentSocket.onclose = () => {
         if (socket === currentSocket && peer === currentPeer
             && currentPeer.connectionState !== "connected") {
-          setStatus("Signaling connection closed.");
-          disconnect();
+          disconnect("Signaling connection closed.");
         }
       };
     }
 
     button.addEventListener("click", () => {
-      if (peer) disconnect();
+      if (peer) disconnect("Connection cancelled.");
       else connect();
     });
   </script>

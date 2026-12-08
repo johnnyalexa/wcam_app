@@ -21,7 +21,7 @@ encoded stream to one connected browser viewer over WebRTC instead.
 - Ubuntu 20.04 or a compatible Linux distribution
 - CMake 3.16 or newer
 - A C++17 compiler such as GCC or Clang
-- GStreamer 1.x development packages and runtime plugins
+- GStreamer 1.16 or newer development packages and runtime plugins
 - H.264 runtime plugins: `x264enc`, `h264parse`, and `avdec_h264` (installed
   by `make setup`)
 - WebRTC plugins and development libraries for the optional `--web` feature
@@ -39,7 +39,7 @@ administrator permission. It then offers an optional prompt to add the current
 account to the `video` group for camera access. This grants access to video
 devices and requires a new login session to take effect. The build will not
 install packages or change group membership automatically. When run in WSL,
-setup also offers to attach the Bison camera to WSL; accepting may display a
+setup also offers to attach a USB webcam to WSL; accepting may display a
 Windows administrator prompt if USBIPD-WIN needs to share the device.
 
 ## Reattach a camera to WSL
@@ -51,12 +51,30 @@ From the project directory in that terminal, run:
 make attach-camera
 ```
 
-The script finds the Bison Integrated Camera (`5986:212b`) and attaches it.
-If it has not been shared with USBIPD-WIN yet, the script requests Windows
-administrator approval to bind it first. If multiple matching cameras are
-connected, it asks which one to use. To specify a device manually, pass
-`-BusId 1-6` to the PowerShell script, using the current BUSID from
-`usbipd list`:
+If exactly one USB device is already attached to WSL, the script recognizes it
+without prompting. Otherwise it automatically selects the Bison Integrated
+Camera (`5986:212b`) when available; if not, it lists the USB devices from
+`usbipd list` so you can select any connected webcam. You can also specify a
+device directly using its current BUSID:
+
+```bash
+make attach-camera BUSID=3-2
+```
+
+To detach, the script lists only devices currently attached to WSL and
+automatically selects the device if there is just one. Use the same BUSID form
+to detach a particular camera when multiple devices are attached:
+
+```bash
+make detach-camera BUSID=3-2
+```
+
+If the webcam is not shared yet, attaching it may display a Windows
+administrator prompt to allow USBIPD-WIN to share it. The WSL helper also
+loads the UVC driver, starts udev if needed, and applies video-device
+permissions so GStreamer can discover the camera.
+
+To pass a BUSID directly to the PowerShell script, use:
 
 ```bash
 powershell.exe -NoProfile -ExecutionPolicy Bypass \
@@ -125,10 +143,11 @@ are installed by `make setup`; if inversion is unavailable, check for
 `frei0r-filter-invert0r` with `gst-inspect-1.0`.
 
 Pass `--web` to start a local web page and WebRTC signaling endpoint at
-`http://localhost:8080/`. Open the page in a browser and select **Connect**;
-the browser is not opened automatically. In this mode, the browser replaces
-the native preview window, and the stream is sent only while its single
-supported browser viewer is connected. The page provides controls for scale,
+`http://localhost:8080/` or the next available port if 8080 is occupied. The
+app prints the selected URL. Open it in a browser and select **Connect**; the
+browser is not opened automatically. In this mode, the browser replaces the
+native preview window, and the stream is sent only while its single supported
+browser viewer is connected. The page provides controls for scale,
 horizontal/vertical flip, and color inversion; the terminal shortcuts remain
 available when the app is run interactively. The app itself hosts the HTTP
 page and WebSocket signaling server; no separate web server is needed. The
