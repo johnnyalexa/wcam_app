@@ -71,6 +71,7 @@ void print_help(std::ostream& output)
            << "Input indexes are 1-based; without --input set, the first source is used.\n"
            << "With no options, a live preview starts from the first source using its default format.\n"
            << "Transform options apply to the live preview and can be combined with input and resolution selection.\n"
+           << "In a terminal preview, use + / - to zoom around the center, h / v to flip, i to invert, q to quit, or ? for controls.\n"
            << "Press Ctrl+C to stop the preview.\n";
 }
 

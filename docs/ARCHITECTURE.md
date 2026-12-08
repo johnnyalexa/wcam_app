@@ -27,8 +27,8 @@ the processed frames? Native display is part of the first release; browser
 delivery is future work.
 
 The diagram shows the intended full design. Camera discovery, live preview,
-capture-size selection, inversion, and flips are implemented. Scaling and
-H.264 output are not.
+capture-size selection, output scaling, inversion, and flips are implemented.
+H.264 output is not.
 
 ## Command-line options
 
@@ -46,11 +46,21 @@ H.264 output are not.
 - `--flip-vertically`, `--flip-horizontally`, and `--invert` apply the
   requested transformations to a live preview. They can be combined with
   each other, `--input set`, and `--resolution set`.
+- When stdin is a terminal, `+` and `-` zoom the image by 10% per press around
+  the center of a fixed preview area, `h`/`v` toggle flips, `i` toggles
+  inversion, `q` quits, and `?` prints controls. Enlargement is cropped
+  symmetrically; reduction is centered with black borders. The scale preserves
+  aspect ratio to the nearest even dimensions and is bounded to 25%-400% of
+  the negotiated input size.
 
 The no-option path previews the first source using its default format and
 capture size. `--input set` selects another source, and `--resolution set`
 constrains the selected (or default first) source to a requested capture size.
-Transformation flags add optional processing stages after decoding.
+Transformation flags select the initial processing state; interactive keys
+can change scaling and transformations while the pipeline is running.
+For terminal sessions, the preview switches stdin to non-canonical,
+no-echo mode and polls it alongside the GStreamer bus. The original terminal
+settings are restored when preview exits.
 
 ### Live preview pipeline
 
@@ -64,11 +74,23 @@ raw-video caps are used. This follows the validated
 camera path and avoids the corrupted YUYV frames reported in the capture
 tests. For an explicit JPEG mode, the pipeline uses `jpegdec` directly; raw
 modes go directly to `videoconvert`. The default, unconstrained preview
-continues to use `decodebin` for format discovery and decoding. Optional
-horizontal and vertical flipping use `videoflip`. Color inversion converts to
-RGBA, applies `frei0r-filter-invert0r`, and converts the result back to a
-display-compatible format. When multiple transforms are requested, the flip
-stage precedes the inversion stage.
+continues to use `decodebin` for format discovery and decoding. Optional horizontal and vertical flipping use `videoflip`. Color inversion
+converts to RGBA, applies `frei0r-filter-invert0r`, and converts the result
+back to a display-compatible format. When interactive inversion is available,
+the RGBA stream is split into raw and inverted branches; a valve avoids
+processing the inverted branch while disabled, and an `input-selector` switches
+the output between them. On runtime enable, the app opens the valve and waits
+for negotiated RGBA caps before selecting the inverted branch. For interactive
+previews, that stream feeds one
+`compositor` sink pad. The pad's width and height scale the image, while its
+`xpos` and `ypos` center it in the preview: enlargement extends beyond the
+fixed viewport and is cropped; reduction leaves black borders. A capsfilter
+after the compositor keeps the displayed area at the negotiated input size.
+Interactive `+`/`-` updates the compositor pad geometry by reciprocal 10%
+steps, preserving aspect ratio and rounding dimensions to the nearest even
+number. The scale factor is bounded from 25% to 400%. This changes image size
+within the preview, not camera capture resolution. When multiple transforms
+are requested, the flip stage precedes inversion and scaling.
 
 To avoid the OpenGL/Zink initialization errors seen in WSLg, the app prefers
 `ximagesink` when `DISPLAY` is set, and `waylandsink` when only
@@ -76,8 +98,8 @@ To avoid the OpenGL/Zink initialization errors seen in WSLg, the app prefers
 element is unavailable. Ctrl+C stops the pipeline.
 
 This stage displays the camera stream, can select among sizes supported by the
-camera's caps, and can apply optional flipping and color inversion. It does
-not yet scale or encode to H.264.
+camera's caps, and can apply optional flipping, color inversion, and output
+scaling. It does not yet encode to H.264.
 
 ### Camera source discovery
 
@@ -142,10 +164,11 @@ starts, the selected GStreamer device creates the pipeline's source element.
 ### GStreamer APIs and libraries
 
 The application uses GStreamer's C API directly from C++. CMake discovers the
-`gstreamer-1.0` pkg-config module and links the imported
-`PkgConfig::GSTREAMER` target. This target supplies the GStreamer headers and
-link dependencies, including the GLib/GObject APIs used by calls such as
-`g_object_set()` and `g_signal_connect()`. The entry point calls
+`gstreamer-1.0` and `gstreamer-base-1.0` pkg-config modules and links them
+through the imported `PkgConfig::GSTREAMER` target. The test target also uses
+`gstreamer-app-1.0` for appsink-based synthetic-frame checks. These targets
+supply the GStreamer headers and link dependencies, including the GLib/GObject
+APIs used by calls such as `g_object_set()` and `g_signal_connect()`. The entry point calls
 `gst_init(&argc, &argv)` before using GStreamer.
 
 The implementation uses these APIs:
@@ -159,6 +182,7 @@ The implementation uses these APIs:
 | Build and link the pipeline | `GstElement`, `GstBin`, and `GstPad` | Create the pipeline and elements, add them to the bin, link fixed pads, and connect `decodebin`'s `pad-added` signal for the default-format preview. |
 | Flip video | `videoflip` plugin | Apply horizontal, vertical, or combined flips after converting decoded frames to raw video. |
 | Invert colors | `frei0r-filter-invert0r` plugin | Convert raw video to RGBA, invert color channels, then convert to the sink-compatible output format. |
+| Scale image in preview | `compositor` and `capsfilter` | Adjust `GstCompositorPad` geometry to scale and center image content within a fixed preview area; the capture mode is unchanged. |
 | Start, monitor, and stop playback | `GstBus` and element state APIs | Set the pipeline to `PLAYING`, poll the bus for error/end-of-stream messages, and set it to `NULL` during cleanup. |
 
 GStreamer libraries and GStreamer plugins are separate parts of the runtime.
@@ -182,6 +206,8 @@ gst-inspect-1.0 jpegdec
 gst-inspect-1.0 decodebin
 gst-inspect-1.0 videoconvert
 gst-inspect-1.0 videoflip
+gst-inspect-1.0 compositor
+gst-inspect-1.0 videoscale
 gst-inspect-1.0 frei0r-filter-invert0r
 gst-inspect-1.0 ximagesink
 gst-inspect-1.0 waylandsink
@@ -241,8 +267,11 @@ shortcuts for the common workflow:
 - `make build` configures and builds the app. It checks for CMake, pkg-config,
   and GStreamer development files, and points to `make setup` if any are missing.
 - `make clean` removes compiled outputs but keeps the CMake configuration.
-- `make test` builds the app and runs its CLI integration checks through CTest.
+- `make test` builds the app and runs CLI integration checks plus a
+camera/display-independent video-processing integration test through CTest.
+The latter feeds synthetic frames into the same processing chain as the app and
+checks the output caps observed at an appsink; it is not a unit test.
 
 The `setup`, `attach-camera`, `detach-camera`, `build`, `clean`, and `test`
-targets are implemented. Basic camera capture, color inversion, and flips are
-implemented; scaling and H.264 output remain future work.
+targets are implemented. Basic camera capture, output scaling, color inversion,
+and flips are implemented; H.264 output remains future work.

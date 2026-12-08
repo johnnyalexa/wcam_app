@@ -15,7 +15,7 @@ detach-camera:
 build:
 	@command -v cmake >/dev/null 2>&1 || { printf 'CMake is required. Run make setup.\n' >&2; exit 1; }
 	@command -v pkg-config >/dev/null 2>&1 || { printf 'pkg-config is required. Run make setup.\n' >&2; exit 1; }
-	@pkg-config --exists gstreamer-1.0 || { printf 'GStreamer development files are missing. Run make setup.\n' >&2; exit 1; }
+	@pkg-config --exists gstreamer-1.0 gstreamer-app-1.0 || { printf 'GStreamer development files are missing. Run make setup.\n' >&2; exit 1; }
 	cmake -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) -DBUILD_TESTING=ON
 	cmake --build $(BUILD_DIR) --parallel
 

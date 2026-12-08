@@ -174,7 +174,7 @@ configuration.
 </details>
 
 <details>
-<summary>FR-02 — Scale the video · Status: Not implemented</summary>
+<summary>FR-02 — Scale the video · Status: Implemented; camera preview validation pending</summary>
 
 **Original wording**
 
@@ -182,23 +182,29 @@ configuration.
 
 **Interpretation**
 
-Change the dimensions of each video frame. The target dimensions and whether
-aspect ratio should be preserved have not been specified.
+Change the displayed image size without changing the camera's capture mode.
+In the interactive preview, `+` increases the image scale by 10% and `-`
+decreases it by the reciprocal 10% step. The image is centered in a fixed-size
+preview area: enlargement is cropped equally at the edges, and reduction is
+centered with black borders. Aspect ratio is preserved to the nearest even
+pixel dimensions, and image scale is bounded to 25%-400% of the negotiated
+input dimensions.
 
 **Manual validation**
 
-- [ ] Use a known input pattern or image and verify the output dimensions match
-  the agreed target dimensions.
-- [ ] Check the result for the agreed aspect-ratio behavior (preserve, crop,
-  or stretch).
+- [x] Feed synthetic 320x240 video through the app's processing chain and
+  verify `+` sets centered image geometry to 352x264 while the preview remains
+  320x240, then `-` restores the original geometry.
+- [x] Preserve aspect ratio, rounding output dimensions to the nearest even
+  pixel sizes for common raw-video formats.
 - [x] A camera-fed 320x240-to-640x480 GStreamer scaling preview was run; the
   verbose output showed 640x480 output caps. See `console_full.log`.
 
-The target dimensions and aspect-ratio behavior must be decided before these
-checks can be completed. Scaling changes the camera video frame's pixel
-dimensions; it does not change the monitor's resolution. A screen sink may
-resize the preview to fit its window, so use the verbose negotiated caps—not
-the window size—to check the output resolution.
+Interactive scaling changes the image size within a fixed preview area; it
+does not change the camera capture mode or monitor resolution. The synthetic
+test checks the compositor pad geometry and fixed output caps. The standalone
+camera command below checks a separate GStreamer scaling pipeline, not the
+app's live controls.
 
 This command uses the camera's known working MJPEG 640x480@30 mode and scales
 the actual camera video down to 320x240. The input resolution is 640x480 to
@@ -217,20 +223,29 @@ camera input, not wcam_app.
 
 **Coding sub-requirements**
 
-- [ ] Apply scaling to each frame using the selected implementation.
-- [ ] Make the target dimensions configurable or document the agreed fixed
-  dimensions.
+- [x] Apply scaling to each frame using GStreamer's compositor.
+- [x] Make output dimensions adjustable interactively relative to the
+  negotiated input dimensions.
 
 **Acceptance**
 
-- [ ] The output frames have the agreed dimensions and aspect-ratio behavior.
+- [x] The synthetic processing test verifies the requested 10% scale-up and
+  scale-down image dimensions, centered compositor geometry, and black border
+  pixels for the reduced image.
+- [ ] Verify interactive scaling in the live camera preview.
 
-**Implementation:** Not started.
+**Implementation:** The interactive preview uses a `compositor` pad to set
+the image size and centered position while a capsfilter keeps the output
+viewport at the negotiated input dimensions. `+`/`-` adjusts the compositor
+geometry by reciprocal 10% steps without changing camera capture caps. Image
+scale is limited to 25%-400%; dimensions are rounded to the nearest even pixel
+sizes.
 
-**Validation evidence:** A GStreamer `videoscale` pipeline was exercised with
-camera input, scaling 320x240 to 640x480. The console log shows 640x480 output
-caps and a rendered average of 30.09 FPS with zero reported drops before the
-preview window closed. Scaling has not been implemented in wcam_app.
+**Validation evidence:** The `video_processing` CTest sends synthetic
+320x240 frames through the same processing-chain builder used by the app. It
+compares checkerboard pixels to verify the centered 352x264 scale-up crop,
+checks centered black borders on scale-down, and confirms the displayed
+viewport remains 320x240. Live camera and display validation remains pending.
 
 </details>
 
@@ -298,11 +313,14 @@ preview with `Ctrl+C` in the terminal.
 
 **Implementation:** The preview pipeline converts to RGBA, applies
 `frei0r-filter-invert0r`, and converts to a sink-compatible output format.
-`--invert` can be combined with flip, camera, and resolution options.
+For interactive switching, it waits for RGBA caps negotiation before selecting
+the inverted branch. `--invert` can be combined with flip, camera, and
+resolution options.
 
 **Validation evidence:** The GStreamer Frei0r inversion element was exercised
-with actual camera input. Validation of the transformed wcam_app preview and
-visual comparison against a known-color reference remain outstanding.
+with actual camera input. The synthetic wcam_app processing test verifies that
+a white input pixel becomes black when inversion is enabled and returns to
+white when disabled. Live camera preview validation remains outstanding.
 
 </details>
 

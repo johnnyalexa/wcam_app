@@ -11,8 +11,8 @@ video while preserving the input frame rate as much as possible.
 
 The app currently discovers cameras, displays a live preview, and can request
 a capture size supported by the selected camera. Horizontal and vertical
-flips and color inversion can be applied to the live preview. Scaling and
-H.264 output are still planned.
+flips and color inversion can be applied to the live preview. Output frames
+can also be scaled interactively. H.264 output is still planned.
 
 ## Dependencies
 
@@ -112,7 +112,21 @@ then converts them back to a sink-compatible format. The runtime dependencies
 are installed by `make setup`; if inversion is unavailable, check for
 `frei0r-filter-invert0r` with `gst-inspect-1.0`.
 
-Scaling and H.264 output are not implemented yet.
+When the app is connected to a terminal, you can also change the running
+preview interactively:
+
+| Key | Action |
+|---|---|
+| `+` / `-` | Zoom the image by 10% per press around the center of the fixed preview area. Enlargement is cropped equally at the edges; reduction is centered with black borders. The camera capture mode stays unchanged, and the scale is limited to 25%-400% of the negotiated input size. |
+| `h` | Toggle horizontal flip. |
+| `v` | Toggle vertical flip. |
+| `i` | Toggle color inversion. |
+| `q` | Stop the preview. |
+| `?` | Show controls. |
+
+Keep the terminal focused while typing controls. `Ctrl+C` remains available.
+If stdin is not a terminal, only startup options and Ctrl+C are available.
+H.264 output is not implemented yet.
 
 Remove compiled outputs with:
 
@@ -128,21 +142,29 @@ Run the CLI integration tests with:
 make test
 ```
 
-`make test` builds the app first, then checks help output, camera-source
-listing and invalid selections, capability-based resolution listing, transform
-option parsing, and invalid dimensions. Starting a real preview requires a
-connected camera and display, so verify the processing flags manually, for
-example:
+`make test` builds the app first, then checks CLI behavior and runs a
+camera/display-independent video-processing integration test. It is not a unit
+test: it sends synthetic frames through the same GStreamer chain used by the
+app and checks frames arriving at an appsink. It verifies the scaled image
+is centered at the 352x264 geometry requested by `+` by comparing checkerboard
+pixels, returns to the original size with `-`, and remains inside a fixed
+320x240 preview area. It verifies black borders and inversion pixels, and
+checks that frames continue after live transform toggles. It does not compare
+pixel values to verify flip behavior. Starting a real preview still requires
+a connected camera and display, so verify the controls manually, for example:
 
 ```bash
 ./build/wcam_app --input set 1 --resolution set 640x480 \
   --flip-horizontally --flip-vertically --invert
 ```
 
+While the preview is running, press `+`, `-`, `h`, `v`, `i`, or `q` in the
+focused terminal.
+
 ## Current status
 
 The app can discover camera sources and display a live preview from the first
 source or a selected index. It can query and request capture modes supported
-by the selected camera. It can also invert colors and flip the preview
-horizontally and/or vertically. Scaling and H.264 output are not implemented
-yet.
+by the selected camera. It can also scale the output frames interactively,
+invert colors, and flip the preview horizontally and/or vertically. H.264
+output is not implemented yet.

@@ -609,3 +609,23 @@ selection. GStreamer uses `videoflip` for flips and converts to RGBA around
 `frei0r-filter-invert0r` for inversion. README, architecture, and requirements
 documentation now describe the implemented behavior. `make test` passes;
 visual verification through the app still requires a camera and display.
+
+### 2026-12-08 — Added interactive frame scaling and preview controls
+
+The processing chain uses a compositor pad to resize and position the image
+inside a fixed-size viewport. In a terminal preview, `+` and `-` adjust image
+scale in reciprocal 10% steps while leaving camera capture unchanged.
+Enlargement is cropped symmetrically; reduction is centered with black
+borders. Aspect ratio is maintained to the nearest even pixel dimensions, with
+image scale limited to 25%-400% of the negotiated input size. Terminal keys
+`h`, `v`, and `i` toggle the existing transforms; `q` stops preview and `?`
+prints the controls. The app restores terminal settings on exit.
+
+Added a synthetic appsink test using the same processing-chain builder as the
+app. Checkerboard pixels verify the centered crop on zoom-in; white pixels
+verify centered black borders on zoom-out while the displayed viewport stays
+320x240. The test also verifies color inversion changes white to black and
+back. Runtime inversion waits for RGBA caps negotiation before switching
+branches, avoiding the filter's unknown-format error. `make test` covers these
+functional checks and the existing CLI checks. Validation with a physical
+camera remains pending.

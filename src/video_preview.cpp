@@ -2,9 +2,14 @@
 
 #include <gst/gst.h>
 
+#include <cerrno>
 #include <csignal>
+#include <cstring>
 #include <memory>
 #include <string>
+#include <poll.h>
+#include <termios.h>
+#include <unistd.h>
 
 namespace {
 
@@ -47,6 +52,87 @@ using ElementHandle = wcam_app::CameraSourceElement;
 using PipelineHandle = std::unique_ptr<GstElement, PipelineDeleter>;
 using BusHandle = std::unique_ptr<GstBus, BusDeleter>;
 using MessageHandle = std::unique_ptr<GstMessage, MessageDeleter>;
+
+class TerminalInput
+{
+public:
+    TerminalInput() = default;
+
+    ~TerminalInput()
+    {
+        if (configured_) {
+            tcsetattr(STDIN_FILENO, TCSANOW, &original_);
+        }
+    }
+
+    bool configure(std::string& error)
+    {
+        if (!isatty(STDIN_FILENO)) {
+            return true;
+        }
+
+        if (tcgetattr(STDIN_FILENO, &original_) != 0) {
+            error = "Could not read terminal settings: "
+                + std::string(std::strerror(errno)) + ".";
+            return false;
+        }
+
+        termios interactive = original_;
+        interactive.c_lflag &= static_cast<tcflag_t>(~(ICANON | ECHO));
+        interactive.c_cc[VMIN] = 0;
+        interactive.c_cc[VTIME] = 0;
+        if (tcsetattr(STDIN_FILENO, TCSANOW, &interactive) != 0) {
+            error = "Could not enable interactive terminal controls: "
+                + std::string(std::strerror(errno)) + ".";
+            return false;
+        }
+        configured_ = true;
+        return true;
+    }
+
+    bool enabled() const
+    {
+        return configured_;
+    }
+
+    bool read_available(char* buffer, std::size_t capacity, ssize_t& count,
+        std::string& error) const
+    {
+        count = 0;
+        if (!configured_) {
+            return true;
+        }
+
+        pollfd input{STDIN_FILENO, POLLIN, 0};
+        const int result = poll(&input, 1, 0);
+        if (result < 0) {
+            if (errno == EINTR) {
+                return true;
+            }
+            error = "Could not poll terminal input: "
+                + std::string(std::strerror(errno)) + ".";
+            return false;
+        }
+        if (result == 0 || (input.revents & POLLIN) == 0) {
+            return true;
+        }
+
+        count = read(STDIN_FILENO, buffer, capacity);
+        if (count < 0 && errno != EAGAIN && errno != EINTR) {
+            error = "Could not read terminal input: "
+                + std::string(std::strerror(errno)) + ".";
+            return false;
+        }
+        if (count < 0) {
+            count = 0;
+        }
+        return true;
+    }
+
+private:
+    termios original_{};
+    bool configured_ = false;
+};
 
 struct SignalHandlerGuard {
     using Handler = void (*)(int);
@@ -153,6 +239,78 @@ std::string describe_gstreamer_error(GstMessage* message)
     return description;
 }
 
+bool handle_terminal_input(
+    TerminalInput& terminal,
+    wcam_app::PreviewProcessingElements& processing,
+    std::string& error)
+{
+    char input[32];
+    ssize_t count = 0;
+    if (!terminal.read_available(input, sizeof(input), count, error)) {
+        return false;
+    }
+
+    for (ssize_t index = 0; index < count; ++index) {
+        std::string status;
+        switch (input[index]) {
+        case '+':
+        case '=':
+            if (wcam_app::adjust_output_scale(processing, 1, status, error)) {
+                g_print("%s\n", status.c_str());
+            } else {
+                g_printerr("%s\n", error.c_str());
+                error.clear();
+            }
+            break;
+        case '-':
+        case '_':
+            if (wcam_app::adjust_output_scale(processing, -1, status, error)) {
+                g_print("%s\n", status.c_str());
+            } else {
+                g_printerr("%s\n", error.c_str());
+                error.clear();
+            }
+            break;
+        case 'h':
+        case 'H':
+            if (!wcam_app::toggle_horizontal_flip(processing, status)) {
+                g_printerr("%s\n", status.c_str());
+            } else {
+                g_print("%s\n", status.c_str());
+            }
+            break;
+        case 'v':
+        case 'V':
+            if (!wcam_app::toggle_vertical_flip(processing, status)) {
+                g_printerr("%s\n", status.c_str());
+            } else {
+                g_print("%s\n", status.c_str());
+            }
+            break;
+        case 'i':
+        case 'I':
+            if (!wcam_app::toggle_color_inversion(processing, status)) {
+                g_printerr("%s\n", status.c_str());
+            } else {
+                g_print("%s\n", status.c_str());
+            }
+            break;
+        case 'q':
+        case 'Q':
+            stop_requested = 1;
+            g_print("Stopping preview.\n");
+            break;
+        case '?':
+            g_print("Preview controls: +/- zoom around center, h horizontal flip, "
+                "v vertical flip, i invert colors, q quit, Ctrl+C stop.\n");
+            break;
+        default:
+            break;
+        }
+    }
+    return true;
+}
+
 }
 
 bool wcam_app::run_video_preview(
@@ -174,6 +332,7 @@ bool wcam_app::run_video_preview(
     }
 
     const bool resolution_requested = static_cast<bool>(resolution_caps);
+    const bool interactive_controls = isatty(STDIN_FILENO) != 0;
     bool jpeg_input = false;
     if (resolution_requested) {
         if (gst_caps_is_empty(resolution_caps.get())
@@ -234,63 +393,6 @@ bool wcam_app::run_video_preview(
         error = "GStreamer could not create the 'videoconvert' element.";
         return false;
     }
-    ElementHandle flip;
-    if (transforms.flip_vertically || transforms.flip_horizontally) {
-        flip.reset(gst_element_factory_make("videoflip", "camera-flip"));
-        if (!flip) {
-            error = "GStreamer could not create the 'videoflip' element. "
-                "Install the GStreamer good plugins (run 'make setup').";
-            return false;
-        }
-
-        const gint method = transforms.flip_vertically
-            && transforms.flip_horizontally
-            ? 2
-            : (transforms.flip_horizontally ? 4 : 5);
-        g_object_set(flip.get(), "method", method, nullptr);
-    }
-
-    ElementHandle invert_caps_filter;
-    ElementHandle inverter;
-    ElementHandle output_converter;
-    if (transforms.invert) {
-        invert_caps_filter.reset(
-            gst_element_factory_make("capsfilter", "invert-rgba-format"));
-        if (!invert_caps_filter) {
-            error = "GStreamer could not create the 'capsfilter' element.";
-            return false;
-        }
-        GstCaps* rgba_caps = gst_caps_new_simple(
-            "video/x-raw",
-            "format",
-            G_TYPE_STRING,
-            "RGBA",
-            nullptr);
-        if (rgba_caps == nullptr) {
-            error = "GStreamer could not create RGBA caps for color inversion.";
-            return false;
-        }
-        g_object_set(invert_caps_filter.get(), "caps", rgba_caps, nullptr);
-        gst_caps_unref(rgba_caps);
-
-        inverter.reset(
-            gst_element_factory_make("frei0r-filter-invert0r", "color-inverter"));
-        if (!inverter) {
-            error = "GStreamer could not create the "
-                "'frei0r-filter-invert0r' element. Install "
-                "'gstreamer1.0-plugins-bad' and 'frei0r-plugins' "
-                "(run 'make setup').";
-            return false;
-        }
-
-        output_converter.reset(
-            gst_element_factory_make("videoconvert", "output-converter"));
-        if (!output_converter) {
-            error = "GStreamer could not create the output 'videoconvert' element.";
-            return false;
-        }
-    }
-
     const char* sink_factory = select_video_sink_factory();
     ElementHandle sink(gst_element_factory_make(sink_factory, "preview-sink"));
     if (!sink && std::string(sink_factory) != "autovideosink") {
@@ -308,20 +410,12 @@ bool wcam_app::run_video_preview(
     GstElement* caps_filter_element = caps_filter.get();
     GstElement* decoder_element = decoder.get();
     GstElement* converter_element = converter.get();
-    GstElement* flip_element = flip.get();
-    GstElement* invert_caps_filter_element = invert_caps_filter.get();
-    GstElement* inverter_element = inverter.get();
-    GstElement* output_converter_element = output_converter.get();
     GstElement* sink_element = sink.get();
     GstBin* bin = GST_BIN(pipeline.get());
     if (!add_element(bin, source)
         || (caps_filter && !add_element(bin, caps_filter))
         || (decoder && !add_element(bin, decoder))
         || !add_element(bin, converter)
-        || (flip && !add_element(bin, flip))
-        || (invert_caps_filter && !add_element(bin, invert_caps_filter))
-        || (inverter && !add_element(bin, inverter))
-        || (output_converter && !add_element(bin, output_converter))
         || !add_element(bin, sink)) {
         error = "GStreamer could not add an element to the preview pipeline.";
         return false;
@@ -358,35 +452,15 @@ bool wcam_app::run_video_preview(
         error = "GStreamer could not link raw camera video to videoconvert.";
         return false;
     }
-    GstElement* output_tail = converter_element;
-    if (flip_element != nullptr) {
-        if (!gst_element_link(output_tail, flip_element)) {
-            error = "GStreamer could not link videoconvert to videoflip.";
-            return false;
-        }
-        output_tail = flip_element;
-    }
-    if (inverter_element != nullptr) {
-        if (!gst_element_link(output_tail, invert_caps_filter_element)) {
-            error = "GStreamer could not link the preview to the RGBA capsfilter.";
-            return false;
-        }
-        if (!gst_element_link(
-                invert_caps_filter_element,
-                inverter_element)) {
-            error = "GStreamer could not link the RGBA capsfilter to "
-                "frei0r-filter-invert0r.";
-            return false;
-        }
-        if (!gst_element_link(inverter_element, output_converter_element)) {
-            error = "GStreamer could not link frei0r-filter-invert0r to "
-                "videoconvert.";
-            return false;
-        }
-        output_tail = output_converter_element;
-    }
-    if (!gst_element_link(output_tail, sink_element)) {
-        error = "GStreamer could not link the processed preview to the video sink.";
+    PreviewProcessingElements processing;
+    if (!append_preview_processing_chain(
+            bin,
+            converter_element,
+            sink_element,
+            transforms,
+            interactive_controls,
+            processing,
+            error)) {
         return false;
     }
 
@@ -403,6 +477,16 @@ bool wcam_app::run_video_preview(
         return false;
     }
 
+    TerminalInput terminal;
+    if (!terminal.configure(error)) {
+        return false;
+    }
+    if (terminal.enabled()) {
+        g_print("Interactive controls: +/- zoom around center, h horizontal flip, "
+            "v vertical flip, i invert colors, q quit, Ctrl+C stop. "
+            "Press ? for help.\n");
+    }
+
     if (gst_element_set_state(pipeline.get(), GST_STATE_PLAYING)
         == GST_STATE_CHANGE_FAILURE) {
         MessageHandle message(gst_bus_timed_pop_filtered(
@@ -416,9 +500,15 @@ bool wcam_app::run_video_preview(
     }
 
     while (!stop_requested) {
+        if (!handle_terminal_input(terminal, processing, error)) {
+            return false;
+        }
+        if (stop_requested) {
+            break;
+        }
         MessageHandle message(gst_bus_timed_pop_filtered(
             bus.get(),
-            200 * GST_MSECOND,
+            100 * GST_MSECOND,
             static_cast<GstMessageType>(GST_MESSAGE_ERROR | GST_MESSAGE_EOS)));
         if (!message) {
             continue;
