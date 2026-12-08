@@ -638,3 +638,14 @@ back. Runtime inversion waits for RGBA caps negotiation before switching
 branches, avoiding the filter's unknown-format error. `make test` covers these
 functional checks and the existing CLI checks. Validation with a physical
 camera remains pending.
+
+### 2026-12-08 — Documented browser FPS and embedded web server
+
+The `--web` page now counts frames presented by its video element and displays
+a rolling browser playback FPS estimate. This is not a camera capture
+measurement and does not enforce a fixed frame rate. The app itself hosts the
+HTTP page and WebSocket signaling endpoint at `http://localhost:8080/`; a
+separate web server is not required. The stream and controls were previously
+verified manually in a local browser, but the new FPS display still needs
+live verification. The automated test suite does not exercise the browser
+page.

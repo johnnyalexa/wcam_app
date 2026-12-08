@@ -130,7 +130,11 @@ the browser is not opened automatically. In this mode, the browser replaces
 the native preview window, and the stream is sent only while its single
 supported browser viewer is connected. The page provides controls for scale,
 horizontal/vertical flip, and color inversion; the terminal shortcuts remain
-available when the app is run interactively. The server listens on the local
+available when the app is run interactively. The app itself hosts the HTTP
+page and WebSocket signaling server; no separate web server is needed. The
+page also displays browser playback FPS by counting presented video frames.
+This is the browser's observed playback rate, not the camera capture rate, and
+does not force the stream to a fixed FPS. The server listens on the local
 machine only. WebRTC connectivity from a browser outside the Linux host
 (including WSL host/browser setups) has not yet been validated.
 

@@ -16,8 +16,9 @@ Misc: A compiled programming language shall be used and ideally Linux for the ho
 
 **Status:** Core camera preview, transformations, and the H.264
 encode/decode-to-display path are implemented. The optional `--web` browser
-stream has been visually confirmed locally; end-to-end frame-rate validation
-and WSL browser connectivity remain open.
+stream has been visually confirmed locally, and its page now displays
+browser-presented FPS. End-to-end frame-rate validation and WSL browser
+connectivity remain open.
 **Source:** `plan.md` and the original project challenge
 **Purpose:** Record each requirement, its current interpretation, and its
 dependencies before implementation begins.
@@ -586,6 +587,7 @@ output work; it does not guarantee frame-rate preservation.
 - [x] Camera input modes and nominal rates have been inspected.
 - [x] FPS display has been exercised during native preview.
 - [x] A 15-second camera-to-screen benchmark command is documented below.
+- [ ] Verify the browser playback FPS indicator during an active WebRTC stream.
 
 **Manual validation**
 
@@ -627,7 +629,9 @@ frame-drop threshold. A numerical pass/fail threshold remains undecided;
 measurements are validation evidence, not mandatory user-facing telemetry.
 
 **Implementation:** The app displays the live pipeline directly through a
-screen sink, but it does not currently measure or report input/output FPS.
+screen sink, but it does not measure or report camera input FPS. The optional
+browser page counts video frames presented by the browser and displays a
+playback FPS estimate; it does not constrain the stream to a fixed rate.
 Existing throughput measurements came from separate GStreamer pipelines and
 do not establish the rate of the complete transformed wcam_app path.
 
@@ -663,14 +667,17 @@ the current scope.
 ## Optional browser stream
 
 The original challenge does not require browser output. As an additional
-feature, `--web` starts an HTTP page and WebSocket signaling endpoint at
-`http://localhost:8080/` and replaces the native screen preview. The viewer
-must connect explicitly; only one browser viewer is supported, and media is
-sent only while a peer connection is established. The page exposes scale,
-flip, and inversion controls, while terminal controls remain available when
-the app is run interactively. The server listens on the local host. Browser
-media was verified locally; connectivity from a Windows browser to a
-WSL-hosted app remains unvalidated.
+feature, `--web` starts an embedded HTTP page and WebSocket signaling endpoint
+at `http://localhost:8080/` and replaces the native screen preview; no
+separate web server is required. The viewer must connect explicitly; only one
+browser viewer is supported, and media is sent only while a peer connection is
+established. The page exposes scale, flip, and inversion controls, while
+terminal controls remain available when the app is run interactively. It also
+counts frames presented by the browser and displays the observed playback
+FPS. This is not a measurement of camera capture FPS and does not enforce a
+fixed stream rate. Browser media and controls were verified locally; the FPS
+indicator has not yet been manually checked with a live stream, and
+connectivity from a Windows browser to a WSL-hosted app remains unvalidated.
 
 The build requires GStreamer WebRTC/SDP development libraries, JSON-GLib,
 libsoup 3 (preferred) or libsoup 2, and the GStreamer NICE runtime plugin.

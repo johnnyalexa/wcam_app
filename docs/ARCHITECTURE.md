@@ -1,14 +1,14 @@
 # Architecture
 
-The plan is to run `wcam_app` as a small C++ command-line program in Ubuntu
-under WSL2. The webcam stays connected to Windows; PowerShell and USBIPD-WIN
-share it with WSL, where Linux exposes it as a V4L2 camera device. The app
-will use GStreamer to read and display the video.
+`wcam_app` is a C++17 command-line application that uses GStreamer to capture,
+transform, encode, and output camera video. It runs on Linux, including under
+WSL2 when a camera is attached as a V4L2 device.
 
-The same executable can be started with different arguments for normal
-preview, resolution selection, color inversion, or horizontal and vertical
-flip tests. With no explicit resolution, it prefers 960x540, then 640x480,
-when supported; otherwise it uses the camera's default mode.
+The default mode decodes the processed H.264 stream for display in a native
+window. The optional `--web` mode replaces that window with a browser viewer
+connected over WebRTC. Without an explicit resolution, the app prefers
+960x540, then 640x480, when supported; otherwise it uses the camera's default
+mode.
 
 ```mermaid
 flowchart LR
@@ -17,19 +17,25 @@ flowchart LR
     wsl --> app["wcam_app<br/>C++ command-line app"]
     args["Command-line arguments<br/>select run and test options"] --> app
     app --> gst["GStreamer<br/>capture and decode"]
-    gst --> transform["Normal preview or<br/>scale / invert / flip"]
-    transform --> display["Native window<br/>WSLg screen sink"]
-    transform -. "H.264 path not decided" .-> encoder["H.264 encoder"]
+    gst --> transform["Scale / invert / flip"]
+    transform --> encoder["H.264 encode and parse"]
+    encoder --> decoder["H.264 decode<br/>(default mode)"]
+    decoder --> display["Native window<br/>WSLg screen sink"]
+    encoder --> rtp["RTP packetization"]
+    rtp --> rtc["WebRTC"]
+    rtc --> browser["Browser video viewer"]
+    app --> server["Embedded HTTP / WebSocket server<br/>localhost:8080"]
+    server --> browser
 ```
 
-The H.264 relationship is still open: should the app encode and then decode
-the video before displaying it, or encode a separate branch while displaying
-the processed frames? Native display is part of the first release; browser
-delivery is future work.
+The embedded server is started by the app in `--web` mode. It serves the page
+and handles WebSocket signaling at `/signal`; a separate HTTP server is not
+needed. The browser page reports playback FPS by counting frames presented by
+its video element. That browser-side rate is not the camera capture FPS and
+does not set or guarantee a target frame rate.
 
-The diagram shows the intended full design. Camera discovery, live preview,
-capture-size selection, output scaling, inversion, and flips are implemented.
-H.264 output is not.
+Camera discovery, capture-size selection, output scaling, inversion, flips,
+H.264 encoding, native display, and optional browser delivery are implemented.
 
 ## Command-line options
 
@@ -47,6 +53,9 @@ H.264 output is not.
 - `--flip-vertically`, `--flip-horizontally`, and `--invert` apply the
   requested transformations to a live preview. They can be combined with
   each other, `--input set`, and `--resolution set`.
+- `--web` starts the embedded local web server and WebRTC output, replacing
+  the native display sink. Open `http://localhost:8080/` and select **Connect**
+  to view the stream.
 - When stdin is a terminal, `+` and `-` zoom the image by 10% per press around
   the center of a fixed preview area, `h`/`v` toggle flips, `i` toggles
   inversion, `q` quits, and `?` prints controls. Enlargement is cropped
@@ -67,7 +76,7 @@ For terminal sessions, the preview switches stdin to non-canonical,
 no-echo mode and polls it alongside the GStreamer bus. The original terminal
 settings are restored when preview exits.
 
-### Live preview pipeline
+### Camera capture and processing
 
 The selected `GstDevice` creates a configured source element using
 `gst_device_create_element()`. With no explicit resolution request, the
@@ -100,14 +109,19 @@ are requested, the flip stage follows inversion and the viewport compositor.
 This keeps flipping effective whichever inversion branch is selected and
 preserves the fixed preview dimensions.
 
+Processed frames then pass through `x264enc` and `h264parse`. The default mode
+decodes the H.264 stream back to raw video and displays it through the selected
+native sink. In `--web` mode, the encoded stream is packetized as RTP and sent
+through `webrtcbin`; the native decoder and display sink are not started.
+
 To avoid the OpenGL/Zink initialization errors seen in WSLg, the app prefers
 `ximagesink` when `DISPLAY` is set, and `waylandsink` when only
 `WAYLAND_DISPLAY` is set. It falls back to `autovideosink` if the preferred
 element is unavailable. Ctrl+C stops the pipeline.
 
-This stage displays the camera stream, can select among sizes supported by the
-camera's caps, and can apply optional flipping, color inversion, and output
-scaling. It does not yet encode to H.264.
+The capture and processing stages select supported camera sizes and apply
+optional flipping, color inversion, and output scaling before the selected
+H.264 output path.
 
 ### Camera source discovery
 
@@ -281,5 +295,7 @@ The latter feeds synthetic frames into the same processing chain as the app and
 checks the output caps observed at an appsink; it is not a unit test.
 
 The `setup`, `attach-camera`, `detach-camera`, `build`, `clean`, and `test`
-targets are implemented. Basic camera capture, output scaling, color inversion,
-and flips are implemented; H.264 output remains future work.
+targets are implemented. Automated tests cover CLI behavior, interactive
+control messages, and synthetic video processing. The browser WebRTC path and
+its playback FPS indicator do not yet have automated browser tests; the stream
+and controls have been checked manually in a local browser.
