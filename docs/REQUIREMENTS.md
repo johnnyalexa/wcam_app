@@ -22,7 +22,7 @@ dependencies before implementation begins.
 ## Functional requirements
 
 <details>
-<summary>FR-01 — Camera input · Status: Implemented; default-mode validation pending</summary>
+<summary>FR-01 — Camera input · Status: Implemented; preferred startup mode validated</summary>
 
 **Original wording**
 
@@ -138,17 +138,22 @@ dependencies before implementation begins.
 **Coding sub-requirements** *(after prerequisites and manual validation)*
 
 - [x] Open a camera and receive its live video frames.
-- [x] Use the camera's default capture format; do not force a resolution or pixel format.
+- [x] Use a camera-supported video format and prefer a validated capture size
+  when available; otherwise let GStreamer negotiate the camera's default mode.
 - [x] Report clearly if the camera cannot be found, opened, or read.
 
 **Acceptance**
 
-- [ ] The application receives live frames from the camera using its default capture format.
+- [x] The application receives live frames using a supported capture mode;
+  when neither validated preferred size is available, the camera's default
+  capture mode remains unconstrained.
 
 **Implementation:** Camera discovery and live preview are implemented. Without
-`--resolution set`, the preview leaves the camera's capture format unconstrained
-and lets GStreamer negotiate and decode it. Camera discovery, pipeline setup,
-and runtime failures are reported to the user.
+`--resolution set`, the preview prefers 960x540 and then 640x480 when supported,
+using JPEG when available. If neither size is advertised, the capture format
+and size remain unconstrained and GStreamer negotiates the camera's default
+mode. Camera discovery, pipeline setup, and runtime failures are reported to
+the user.
 
 **Validation evidence:** On the currently configured PC, USB passthrough is
 confirmed. `/dev/video0` is a V4L2 video-capture node and `/dev/video1` is a
@@ -157,19 +162,22 @@ mode was reported as 1280x720 MJPEG at 30 FPS. After the previews, a later
 query reported 640x480 MJPEG at 30 FPS. The camera reports MJPEG and YUYV
 capture modes. V4L2 inspection and permission checks use `sudo` on this PC.
 Live video was displayed with the FPS overlay at 320x240 and 640x480 MJPEG,
-both requested at 30 FPS. In the second environment, the firmware-declared
-1280x720 MJPEG mode produced a gray image, while tested YUYV modes produced
-corrupted or partially green images. A separate user-provided test summary
-reports 30.15 FPS for direct V4L2 capture and 30.55 average FPS for GStreamer
-rendering at 320x240 MJPEG, with no gaps or sink drops reported; the exact
-timed measurement window is not recorded here. Normal-user access has not
-been validated.
+both requested at 30 FPS. The 960x540 MJPEG mode also works at 30 FPS, though
+the user noted some gray lines and chose to keep it as the default. In the
+second environment, the firmware-declared 1280x720 MJPEG mode produced a gray
+image, while tested YUYV modes produced corrupted or partially green images.
+A separate user-provided test summary reports 30.15 FPS for direct V4L2
+capture and 30.55 average FPS for GStreamer rendering at 320x240 MJPEG, with
+no gaps or sink drops reported; the exact timed measurement window is not
+recorded here. Normal-user access has not been validated.
 
-**Decision from the validation summary:** On startup, query the active V4L2
-format and frame interval with `VIDIOC_G_FMT` and `VIDIOC_G_PARM`; use that
-configuration unless the user supplies a supported override. Keep
-firmware-declared per-format defaults distinct from the current V4L2
-configuration.
+**Updated startup decision:** Prefer 960x540, then 640x480, when the camera
+advertises those validated sizes. The user accepts the gray lines seen at
+960x540 and chose to keep it as the default. If neither size is available,
+leave capture unconstrained and let GStreamer negotiate the camera's default
+mode. Explicit `--resolution set WIDTHxHEIGHT` requests continue to override
+this preference. Keep firmware-declared per-format defaults distinct from the
+current V4L2 configuration.
 
 </details>
 

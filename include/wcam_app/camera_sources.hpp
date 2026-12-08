@@ -50,7 +50,9 @@ bool discover_camera_sources(
 CameraSourceElement create_camera_source_element(
     std::size_t index,
     const std::optional<CameraResolution>& requested_resolution,
+    const std::vector<CameraResolution>& preferred_resolutions,
     CameraSourceInfo& source_info,
+    std::optional<CameraResolution>& effective_resolution,
     CameraSourceCaps& resolution_caps,
     std::string& error);
 

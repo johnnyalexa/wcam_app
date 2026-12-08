@@ -69,7 +69,7 @@ void print_help(std::ostream& output)
            << "\n"
            << "Resolution requests are checked against the selected camera's capabilities.\n"
            << "Input indexes are 1-based; without --input set, the first source is used.\n"
-           << "With no options, a live preview starts from the first source using its default format.\n"
+           << "With no resolution request, the preview prefers 960x540, then 640x480, when supported; otherwise it uses the camera's default mode.\n"
            << "Transform options apply to the live preview and can be combined with input and resolution selection.\n"
            << "In a terminal preview, use + / - to zoom around the center, h / v to flip, i to invert, q to quit, or ? for controls.\n"
            << "Press Ctrl+C to stop the preview.\n";
@@ -144,13 +144,20 @@ int start_preview(
     const wcam_app::PreviewTransforms& transforms)
 {
     wcam_app::CameraSourceInfo source_info;
+    const std::vector<wcam_app::CameraResolution> preferred_resolutions{
+        {960, 540},
+        {640, 480}
+    };
+    std::optional<wcam_app::CameraResolution> effective_resolution;
     wcam_app::CameraSourceCaps resolution_caps;
     std::string error;
     wcam_app::CameraSourceElement source =
         wcam_app::create_camera_source_element(
             selected_index,
             requested_resolution,
+            preferred_resolutions,
             source_info,
+            effective_resolution,
             resolution_caps,
             error);
     if (!source) {
@@ -159,9 +166,11 @@ int start_preview(
 
     std::cout << "Starting live preview from "
               << describe_camera_source(source_info);
-    if (requested_resolution.has_value()) {
-        std::cout << " at " << requested_resolution->width << "x"
-                  << requested_resolution->height;
+    if (effective_resolution.has_value()) {
+        std::cout << " at " << effective_resolution->width << "x"
+                  << effective_resolution->height;
+    } else {
+        std::cout << " using the camera's default capture mode";
     }
     if (transforms.invert || transforms.flip_horizontally
         || transforms.flip_vertically) {

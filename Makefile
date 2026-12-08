@@ -1,7 +1,7 @@
 BUILD_DIR ?= build
 BUILD_TYPE ?= Release
 
-.PHONY: setup attach-camera detach-camera build clean test
+.PHONY: setup attach-camera detach-camera build clean test test-interactive
 
 setup:
 	bash scripts/setup-linux.sh
@@ -28,3 +28,6 @@ clean:
 
 test: build
 	ctest --test-dir "$(BUILD_DIR)" --output-on-failure
+
+test-interactive: build
+	ctest --test-dir "$(BUILD_DIR)" --output-on-failure -R '^interactive_controls$$'

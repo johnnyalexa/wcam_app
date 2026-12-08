@@ -7,7 +7,8 @@ will use GStreamer to read and display the video.
 
 The same executable can be started with different arguments for normal
 preview, resolution selection, color inversion, or horizontal and vertical
-flip tests. With no arguments, it uses the camera's default settings.
+flip tests. With no explicit resolution, it prefers 960x540, then 640x480,
+when supported; otherwise it uses the camera's default mode.
 
 ```mermaid
 flowchart LR
@@ -53,11 +54,15 @@ H.264 output is not.
   aspect ratio to the nearest even dimensions and is bounded to 25%-400% of
   the negotiated input size.
 
-The no-option path previews the first source using its default format and
-capture size. `--input set` selects another source, and `--resolution set`
-constrains the selected (or default first) source to a requested capture size.
-Transformation flags select the initial processing state; interactive keys
-can change scaling and transformations while the pipeline is running.
+The no-option path previews the first source, preferring 960x540 and then
+640x480 when those sizes are advertised. These are the largest tested modes
+for the current camera; 960x540 has some gray lines, but is retained as the
+default by user choice. If neither preferred size is supported, the preview
+leaves the camera's default format and size unconstrained. `--input set`
+selects another source, and `--resolution set` overrides the preferred mode
+with a requested capture size. Transformation flags select the initial
+processing state; interactive keys can change scaling and transformations
+while the pipeline is running.
 For terminal sessions, the preview switches stdin to non-canonical,
 no-echo mode and polls it alongside the GStreamer bus. The original terminal
 settings are restored when preview exits.
@@ -65,16 +70,17 @@ settings are restored when preview exits.
 ### Live preview pipeline
 
 The selected `GstDevice` creates a configured source element using
-`gst_device_create_element()`. By default, the pipeline connects that source
-to `decodebin`, then `videoconvert`, then a display sink, allowing the camera
-and GStreamer to negotiate the default format and size. For an explicit
-resolution request, a `capsfilter` after the source limits capture to that
-size. JPEG is preferred when the camera advertises that size; otherwise
-raw-video caps are used. This follows the validated
-camera path and avoids the corrupted YUYV frames reported in the capture
-tests. For an explicit JPEG mode, the pipeline uses `jpegdec` directly; raw
-modes go directly to `videoconvert`. The default, unconstrained preview
-continues to use `decodebin` for format discovery and decoding. Optional horizontal and vertical flipping use `videoflip`. Color inversion
+`gst_device_create_element()`. With no explicit resolution request, the
+pipeline tries 960x540 and then 640x480, applying the first advertised size
+through a capture `capsfilter`. JPEG is preferred when the camera advertises
+that size; otherwise raw-video caps are used. If neither preferred size is
+available, the pipeline connects the source to `decodebin`, then
+`videoconvert`, allowing GStreamer to negotiate the default format and size.
+An explicit resolution request similarly constrains capture to that size.
+This follows the validated camera path and avoids the corrupted YUYV frames
+reported in the capture tests. For an explicit or preferred JPEG mode, the
+pipeline uses `jpegdec` directly; raw modes go directly to `videoconvert`.
+Optional horizontal and vertical flipping use `videoflip`. Color inversion
 converts to RGBA, applies `frei0r-filter-invert0r`, and converts the result
 back to a display-compatible format. When interactive inversion is available,
 the RGBA stream is split into raw and inverted branches; a valve avoids

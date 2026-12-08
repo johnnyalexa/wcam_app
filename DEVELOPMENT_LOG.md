@@ -601,6 +601,15 @@ scaling. The captured camera log lists multiple sizes in both YUYV and MJPEG
 formats, while visual verification of the app's requested-mode preview still
 requires the user's camera and display.
 
+### 2026-12-08 — Preferred validated camera startup size
+
+The user confirmed that 960x540 works in the live preview, with some gray
+lines, and chose to keep it as the default. Startup now prefers 960x540, then
+640x480 if the selected camera advertises it. If neither size is supported,
+the camera's default capture mode remains unconstrained. Explicit
+`--resolution set WIDTHxHEIGHT` continues to override the preference. The
+interactive camera test checks that startup reports the selected size.
+
 ### 2026-12-07 — Implemented live-preview color inversion and flips
 
 The preview CLI now applies `--invert`, `--flip-horizontally`, and

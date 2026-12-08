@@ -316,11 +316,14 @@ bool wcam_app::discover_camera_sources(
 wcam_app::CameraSourceElement wcam_app::create_camera_source_element(
     std::size_t index,
     const std::optional<CameraResolution>& requested_resolution,
+    const std::vector<CameraResolution>& preferred_resolutions,
     CameraSourceInfo& source_info,
+    std::optional<CameraResolution>& effective_resolution,
     CameraSourceCaps& resolution_caps,
     std::string& error)
 {
     source_info = {};
+    effective_resolution.reset();
     resolution_caps.reset();
     error.clear();
 
@@ -364,6 +367,18 @@ wcam_app::CameraSourceElement wcam_app::create_camera_source_element(
                 + describe_resolution(*requested_resolution) + ".";
             source_info = {};
             return {};
+        }
+        effective_resolution = requested_resolution;
+    } else {
+        for (const CameraResolution preferred_resolution
+             : preferred_resolutions) {
+            resolution_caps = create_resolution_caps(
+                device_caps.get(),
+                preferred_resolution);
+            if (resolution_caps) {
+                effective_resolution = preferred_resolution;
+                break;
+            }
         }
     }
 

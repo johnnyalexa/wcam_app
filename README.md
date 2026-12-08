@@ -101,9 +101,14 @@ first camera. `--resolution set WIDTHxHEIGHT` starts a live preview at that
 capture size if the selected camera's GStreamer capabilities allow it; both
 lowercase `x` and uppercase `X` are accepted. You can combine it with
 `--input set INDEX` to choose another listed source. The request is applied
-through a capture caps filter. Without a resolution request, the camera's
-default format and size are used. Requested modes prefer JPEG when available,
-falling back to raw video. Press Ctrl+C to stop the preview.
+through a capture caps filter. Without an explicit resolution, the app prefers
+960x540, then 640x480, when the camera advertises either size. These are the
+largest tested usable modes; 960x540 shows some gray lines, which the user
+accepted, while 1280x720 produced a gray image on the validated camera. If
+neither preferred size is advertised, the camera's default mode is left
+unconstrained. Explicit and preferred sizes use JPEG when available, falling
+back to raw video. The startup message reports the selected size or that the
+camera default is being used. Press Ctrl+C to stop the preview.
 The transform flags can be combined with each other, `--input set INDEX`, and
 `--resolution set WIDTHxHEIGHT`. `--flip-horizontally` mirrors the image left
 to right; `--flip-vertically` mirrors it top to bottom. `--invert` applies
@@ -150,8 +155,19 @@ is centered at the 352x264 geometry requested by `+` by comparing checkerboard
 pixels, returns to the original size with `-`, and remains inside a fixed
 320x240 preview area. It verifies black borders and inversion pixels, and
 checks pixel-level horizontal and vertical flipping with inversion both off
-and on. Starting a real preview still requires a connected camera and display,
-so verify the controls manually, for example:
+and on.
+
+The `interactive_controls` shell test starts the real preview at 640x480 in a
+pseudo terminal, sends the controls, and checks their console messages. It
+verifies that zoom stops at 25% and 400%, tests inversion with no flips and
+with each flip individually, and cycles through flip combinations at normal,
+maximum, and reduced scale with inversion enabled and disabled. Transform keys
+are spaced 250 ms apart so changes are visible in the preview; zoom-limit
+presses are sent 120 ms apart. It requires an accessible camera that advertises
+640x480 and a graphical display; CTest skips it when these are unavailable.
+Run just this suite with `make test-interactive`.
+
+To try a real preview manually:
 
 ```bash
 ./build/wcam_app --input set 1 --resolution set 640x480 \

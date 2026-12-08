@@ -51,6 +51,18 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.sh"
             "$<TARGET_FILE:wcam_app>"
     )
+    add_test(
+        NAME interactive_controls
+        COMMAND bash
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/interactive_controls.sh"
+            "$<TARGET_FILE:wcam_app>"
+    )
+    set_tests_properties(
+        interactive_controls
+        PROPERTIES
+            SKIP_RETURN_CODE 77
+            TIMEOUT 60
+    )
 
     add_executable(video_processing_test
         src/video_processing.cpp
