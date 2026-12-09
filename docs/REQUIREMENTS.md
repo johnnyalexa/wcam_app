@@ -14,25 +14,26 @@ Deliverables (minimum): README (compiling instructions), build system (makefile,
 Misc: A compiled programming language shall be used and ideally Linux for the host OS.
 ```
 
-**Status:** Core camera preview, transformations, and the H.264
-encode/decode-to-display path are implemented. The optional `--web` browser
-stream has been visually confirmed locally, and its page now displays
-browser-presented FPS. End-to-end frame-rate validation and WSL browser
-connectivity remain open.
+**Status:** Camera input, scaling controls, inversion, flips, local H.264
+display, and optional WebRTC browser output are implemented. Synthetic tests
+cover transformed pixels and H.264 caps. The user reports that inversion works
+but is slow on one laptop, and that WebRTC playback now works on the current
+PC after a camera-driver update. The cause of the earlier WebRTC failure is
+unknown. End-to-end frame-rate validation remains open.
 **Source:** `plan.md` and the original project challenge
 **Purpose:** Record each requirement, its current interpretation, and its
 dependencies before implementation begins.
 
-**Current coverage:** Camera input, scaling, inversion, flipping, and native
-screen preview have working implementations. The synthetic processing test
-checks transform output; the interactive test drives a real 640x480 camera
-preview and checks control/status output, but does not capture its rendered
-pixels. The preview encodes transformed raw frames as H.264, then decodes them
-for display. The synthetic test verifies negotiated H.264 caps and checks
-transformed output pixels after decoding. Optional WebRTC signaling and an
-RTP/H.264 output path are implemented and have been visually confirmed in a
-local browser. Frame-rate evidence exists for separate GStreamer pipelines,
-not the complete application path.
+**Current coverage:** Camera input, scaling, inversion, flipping, native
+screen preview, and optional browser output have working implementations.
+Synthetic integration tests check transform pixels, scale geometry, and
+negotiated H.264 caps. The interactive test drives a real 640x480 camera
+preview and checks control/status output, but does not capture rendered camera
+pixels. The preview encodes transformed raw frames as H.264 and decodes them
+for local display; WebRTC sends the encoded stream to the browser. Browser
+playback is manually reported working on the current PC, but neither a
+same-run input/output FPS comparison nor a full-application frame-rate
+benchmark is available.
 
 ## Functional requirements
 
@@ -294,6 +295,9 @@ convert them to RGBA.
 
 **Manual validation**
 
+- [x] Run the live app with `--invert`, toggle inversion off, and toggle it
+  back on. The user reports that the image changes correctly, but inversion is
+  noticeably slow on one laptop; response/render latency has not been measured.
 - [ ] Use an input pattern or image with known colors and compare the output
   against the agreed inverted-color reference.
 - [ ] Check the result with each pixel format that the application claims to
@@ -344,16 +348,19 @@ preview with `Ctrl+C` in the terminal.
 
 **Implementation:** The preview pipeline converts to RGBA, applies
 `frei0r-filter-invert0r`, and converts to a sink-compatible output format.
-For interactive switching, it waits for RGBA caps negotiation before selecting
-the inverted branch. `--invert` can be combined with flip, camera, and
+For interactive switching, an `input-selector` chooses between raw and
+inverted branches. The selected pad changes before the valve is opened or
+closed; one-buffer leaky queues reduce stale-frame delay without guaranteeing
+real-time performance. `--invert` can be combined with flip, camera, and
 resolution options.
 
 **Validation evidence:** The GStreamer Frei0r inversion element was exercised
 with actual camera input. The synthetic wcam_app processing test verifies that
 a white input pixel becomes black when inversion is enabled and returns to
-white when disabled. The live interactive test toggles inversion during a real
-preview and checks the status messages; it does not compare the rendered
-camera pixels against an expected color reference.
+white when disabled, including repeated toggles. The live interactive test
+drives controls during a real preview; the user has also confirmed the effect
+visually in the app. It does not compare captured camera pixels against a
+reference or establish acceptable latency.
 
 </details>
 
@@ -499,8 +506,9 @@ target.
 **Validation evidence:** The synthetic processing test checks that the
 decoder receives `video/x-h264`, that encoder and decoder run on distinct
 queue threads, and that transformed frames remain viewable after decoding.
-The live interactive camera test also exercises the codec path. The WebRTC
-output has been visually confirmed in a local browser. A full application
+The live interactive camera test also exercises the codec path. The user
+reports that WebRTC playback now works on the current PC after updating the
+camera driver; the earlier failure's cause is unknown. A full application
 frame-rate benchmark remains pending under FR-07.
 
 </details>
@@ -676,9 +684,10 @@ page exposes scale, flip, and inversion controls, while
 terminal controls remain available when the app is run interactively. It also
 counts frames presented by the browser and displays the observed playback
 FPS. This is not a measurement of camera capture FPS and does not enforce a
-fixed stream rate. Browser media and controls were verified locally; the FPS
-indicator has not yet been manually checked with a live stream, and
-connectivity from a Windows browser to a WSL-hosted app remains unvalidated.
+fixed stream rate. The user reports WebRTC playback working on the current PC
+after a camera-driver update; the cause of the earlier failure is unknown.
+The FPS indicator has not been manually checked with a live stream. Access
+from other devices or networks has not been validated.
 
 The build requires GStreamer WebRTC/SDP development libraries, JSON-GLib,
 libsoup 3 (preferred) or libsoup 2, and the GStreamer NICE runtime plugin.

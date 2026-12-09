@@ -2,30 +2,34 @@
 
 `wcam_app` is a C++17 command-line application that uses GStreamer to capture,
 transform, encode, and output camera video. It runs on Linux, including under
-WSL2 when a camera is attached as a V4L2 device.
+WSL2 when a camera is attached as a V4L2 device. The default local-preview path
+encodes transformed frames as H.264 and decodes them for display. The optional
+`--web` mode sends the encoded stream to a browser over WebRTC instead.
 
-The default mode decodes the processed H.264 stream for display in a native
-window. The optional `--web` mode replaces that window with a browser viewer
-connected over WebRTC. Without an explicit resolution, the app prefers
-960x540, then 640x480, when supported; otherwise it uses the camera's default
-mode.
+Without an explicit resolution, the app prefers 960x540, then 640x480, when
+supported; otherwise it leaves capture unconstrained for GStreamer to negotiate.
 
 ```mermaid
 flowchart LR
-    camera["Laptop webcam"] --> powershell["Windows PowerShell<br/>USBIPD-WIN shares camera"]
-    powershell --> wsl["WSL2<br/>Ubuntu Linux<br/>V4L2 device, e.g. /dev/video0"]
-    wsl --> app["wcam_app<br/>C++ command-line app"]
-    args["Command-line arguments<br/>select run and test options"] --> app
-    app --> gst["GStreamer<br/>capture and decode"]
-    gst --> transform["Scale / invert / flip"]
-    transform --> encoder["H.264 encode and parse"]
-    encoder --> decoder["H.264 decode<br/>(default mode)"]
-    decoder --> display["Native window<br/>WSLg screen sink"]
-    encoder --> rtp["RTP packetization"]
-    rtp --> rtc["WebRTC"]
-    rtc --> browser["Browser video viewer"]
-    app --> server["Embedded HTTP / WebSocket server<br/>localhost:8080 or next free port"]
-    server --> browser
+    subgraph setup["Optional WSL camera setup"]
+        make["make attach-camera"] --> helper["scripts/attach-wsl-camera.sh"]
+        helper --> windows["Windows PowerShell / USBIPD-WIN"]
+    end
+    windows --> device["Camera attached to WSL<br/>V4L2 device"]
+
+    subgraph runtime["wcam_app runtime"]
+        args["CLI<br/>src/main.cpp"] --> monitor["Camera discovery<br/>GstDeviceMonitor"]
+        device --> monitor
+        monitor --> source["Selected GstDevice<br/>camera source"]
+        source --> capture["Capture caps / decode / convert"]
+        capture --> processing["Shared processing chain<br/>scale / invert / flip"]
+        processing --> encoder["H.264 encode / parse"]
+        encoder --> decoder["H.264 decode<br/>local mode"]
+        decoder --> sink["Native display sink"]
+        encoder --> rtp["RTP packetization<br/>WebRTC"]
+        rtp --> browser["Browser viewer"]
+        server["Embedded HTTP / WebSocket server<br/>src/web_stream.cpp"] --> browser
+    end
 ```
 
 The embedded server is started by the app in `--web` mode. It serves the page
@@ -36,6 +40,37 @@ does not set or guarantee a target frame rate.
 
 Camera discovery, capture-size selection, output scaling, inversion, flips,
 H.264 encoding, native display, and optional browser delivery are implemented.
+
+## Requirement-to-implementation map
+
+Requirement IDs refer to [REQUIREMENTS.md](./REQUIREMENTS.md). “Implemented”
+describes the code; validation evidence and remaining acceptance checks are
+listed separately so implementation is not confused with performance proof.
+
+| Requirement | Current status | Main implementation | Evidence and remaining work |
+|---|---|---|---|
+| FR-01 Camera input | Implemented; supported/preferred modes exercised | `src/camera_sources.cpp` discovers `GstDevice` sources, inspects caps, and creates the selected source. `src/video_preview.cpp` configures capture and decode. | CLI and live-camera use are documented in FR-01. Device modes and permissions vary by machine. |
+| FR-02 Scaling | Implemented; synthetic and interactive controls tested | `src/video_processing.cpp` uses a `compositor` pad and output capsfilter to zoom within a fixed preview viewport. | `tests/video_processing.cpp` checks pixels and geometry; `tests/interactive_controls.sh` checks live control reports and bounds. Direct camera-pixel confirmation of centering remains open. `--resolution set` is capture configuration, not this scaling feature. |
+| FR-03 Color inversion | Implemented; synthetic pixels and manual preview confirm function | `src/video_processing.cpp` converts to RGBA for `frei0r-filter-invert0r`; an `input-selector` and valve support runtime toggling. | `tests/video_processing.cpp` checks inverted and restored pixels, including repeated toggles. The user reports inversion is slow on one laptop; its performance cause has not been isolated. |
+| FR-04 Flipping | Implemented; synthetic pixels and live controls tested | `src/video_processing.cpp` uses `videoflip` for independent horizontal/vertical state and their combination. | `tests/video_processing.cpp` checks pixel positions with inversion on and off; the interactive test drives live controls. |
+| FR-05 H.264 output | Implemented for local display and optional WebRTC | `src/video_processing.cpp` builds `x264enc` / `h264parse`, then either `avdec_h264` for local preview or RTP/WebRTC output. `src/web_stream.cpp` manages the peer connection. | Synthetic tests check negotiated H.264 caps and transformed output. Browser playback has been manually reported working on the current PC; browser automation is not present. |
+| FR-06 Screen output | Implemented; live native preview exercised | `src/video_preview.cpp` selects `ximagesink`, `waylandsink`, or `autovideosink`, monitors the bus, and cleans up the pipeline. | The interactive test starts and stops a camera preview; synthetic tests inspect pixels at appsink. |
+| FR-07 Frame-rate preservation | Partially validated; app-level benchmark open | The pipeline uses a live source and native sink; the browser page counts browser-presented frames. | `web/index.html` reports browser playback FPS, not camera capture FPS. No same-run input/output FPS comparison or full-app benchmark establishes a frame-rate guarantee. |
+
+## Source and test ownership
+
+| Path | Responsibility |
+|---|---|
+| `src/main.cpp` | Parses CLI options, formats help/errors, and starts camera queries or preview. |
+| `src/camera_sources.cpp` | Enumerates GStreamer video devices, reads camera caps, validates requested capture sizes, and creates source elements. |
+| `src/video_preview.cpp` | Builds the top-level pipeline, chooses the native sink, handles terminal controls, signals, and GStreamer bus messages. |
+| `src/video_processing.cpp` | Builds the shared transform/scale/H.264 chain and implements interactive scale, inversion, and flip operations. |
+| `src/web_stream.cpp` | Hosts the HTTP page and WebSocket signaling, negotiates WebRTC, gates media to the connected viewer, and handles browser controls. |
+| `web/index.html` | Browser viewer and controls; its FPS value counts presented video frames. |
+| `scripts/` | Linux setup and WSL USBIPD-WIN attach/detach helpers; these are provisioning tools, not part of the running media pipeline. |
+| `tests/cli.sh` | CLI/help/error-path integration checks. |
+| `tests/video_processing.cpp` | Synthetic appsink integration checks for scaling, transforms, and H.264 processing. |
+| `tests/interactive_controls.sh` | Drives the real app in a pseudo-terminal; requires an accessible camera, display, and supported test mode. |
 
 ## Command-line options
 
@@ -94,9 +129,12 @@ converts to RGBA, applies `frei0r-filter-invert0r`, and converts the result
 back to a display-compatible format. When interactive inversion is available,
 the RGBA stream is split into raw and inverted branches; a valve avoids
 processing the inverted branch while disabled, and an `input-selector` switches
-the output between them. On runtime enable, the app opens the valve and waits
-for negotiated RGBA caps before selecting the inverted branch. For interactive
-previews, that stream feeds one
+the output between them. Each branch queue is limited to one buffer and drops
+old queued frames downstream to reduce stale-frame latency. On a toggle, the
+app changes the selector's active pad and then opens or closes the valve; it
+does not block the terminal-control loop waiting for caps. These settings
+reduce queueing but do not guarantee a target frame rate. For interactive
+previews, the selected stream feeds one
 `compositor` sink pad. The pad's width and height scale the image, while its
 `xpos` and `ypos` center it in the preview: enlargement extends beyond the
 fixed viewport and is cropped; reduction leaves black borders. A capsfilter
@@ -292,14 +330,18 @@ shortcuts for the common workflow:
 - `make detach-camera` returns the attached camera to Windows.
 - `make build` configures and builds the app. It checks for CMake, pkg-config,
   and GStreamer development files, and points to `make setup` if any are missing.
-- `make clean` removes compiled outputs but keeps the CMake configuration.
+- `make clean` removes the build directory, including its CMake configuration.
 - `make test` builds the app and runs CLI integration checks plus a
 camera/display-independent video-processing integration test through CTest.
-The latter feeds synthetic frames into the same processing chain as the app and
-checks the output caps observed at an appsink; it is not a unit test.
+The latter feeds synthetic frames through the app's processing-chain builder
+and checks output pixels, scaling geometry, and H.264 caps at an appsink; it is
+an integration test, not a unit test. The `interactive_controls` test uses a
+real camera and display and is skipped when those prerequisites are unavailable.
 
 The `setup`, `attach-camera`, `detach-camera`, `build`, `clean`, and `test`
 targets are implemented. Automated tests cover CLI behavior, interactive
 control messages, and synthetic video processing. The browser WebRTC path and
-its playback FPS indicator do not yet have automated browser tests; the stream
-and controls have been checked manually in a local browser.
+its playback FPS indicator do not have automated browser tests. The user
+reports that WebRTC playback works on the current PC after updating the camera
+driver; the reason for the earlier failure is unknown. The browser FPS value
+has not been recorded as an end-to-end frame-rate benchmark.

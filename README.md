@@ -3,18 +3,14 @@
 wcam_app is a C++17 real-time video processing application for Linux. It is
 initially being developed and validated under WSL2 with a V4L2 camera.
 
-## Planned functionality
+## Overview
 
-The first release is intended to capture a live camera stream, scale it,
-invert its colors, flip it, encode it as H.264, and display the processed
-video while preserving the input frame rate as much as possible.
-
-The app currently discovers cameras, displays a live preview, and can request
-a capture size supported by the selected camera. Horizontal and vertical
-flips and color inversion can be applied to the live preview. Output frames
-can also be scaled interactively. The processed frames are encoded as H.264;
-the default mode decodes them for local display, while `--web` sends the
-encoded stream to one connected browser viewer over WebRTC instead.
+The app discovers cameras, displays a live preview, and can request a capture
+size supported by the selected camera. Horizontal and vertical flips, color
+inversion, and interactive output scaling are supported. Processed frames are
+encoded as H.264; the default mode decodes them for local display, while
+`--web` sends the encoded stream to one connected browser viewer over WebRTC.
+End-to-end frame-rate preservation has not yet been benchmarked.
 
 ## Dependencies
 
@@ -160,8 +156,9 @@ page and WebSocket signaling server; no separate web server is needed. The
 page also displays browser playback FPS by counting presented video frames.
 This is the browser's observed playback rate, not the camera capture rate, and
 does not force the stream to a fixed FPS. The server listens on the local
-machine only. WebRTC connectivity from a browser outside the Linux host
-(including WSL host/browser setups) has not yet been validated.
+machine only. The user reports WebRTC playback working on the current PC after
+updating the camera driver; the reason for the earlier failure is unknown.
+Access from other devices or networks has not been validated.
 
 When the app is connected to a terminal, you can also change the running
 preview interactively:
@@ -240,5 +237,7 @@ by the selected camera. It can also scale the output frames interactively,
 invert colors, and flip the preview horizontally and/or vertically. H.264
 encoding and decoding are enabled before local display. The optional `--web`
 mode sends the encoded video to one connected browser over WebRTC instead of
-local screen output. Browser video has been confirmed locally; connectivity
-from WSL has not yet been manually validated.
+local screen output. The user reports WebRTC playback working on the current
+PC after a camera-driver update. The cause of the earlier failure is unknown.
+Inversion is functional, but the user reports it is slow on one laptop; the
+performance bottleneck has not been identified.
