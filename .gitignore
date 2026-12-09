@@ -33,3 +33,4 @@ compile_commands.json
 # OS-generated files
 .DS_Store
 Thumbs.db
+*:Zone.Identifier

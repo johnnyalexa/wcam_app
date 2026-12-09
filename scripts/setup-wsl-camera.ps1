@@ -8,13 +8,27 @@ $ErrorActionPreference = "Stop"
 try {
     $devices = Get-WcamUsbDevices
     if (-not $BusId) {
-        $attachedDevices = @($devices | Where-Object { $_.State -eq "Attached" })
-        if ($attachedDevices.Count -eq 1) {
-            $camera = $attachedDevices[0]
-        } elseif ($attachedDevices.Count -gt 1) {
-            $camera = Select-WcamCamera -Devices $attachedDevices -ShowAllDevices
+        $cameraCandidates = @(
+            $devices | Where-Object {
+                $_.VidPid -eq $script:WcamCameraVidPid -or
+                    $_.Name -match "webcam|camera"
+            }
+        )
+        if ($cameraCandidates.Count -eq 1) {
+            $camera = $cameraCandidates[0]
+        } elseif ($cameraCandidates.Count -gt 1) {
+            $camera = Select-WcamCamera -Devices $cameraCandidates -ShowAllDevices
         } else {
-            $camera = Select-WcamCamera -Devices $devices
+            $attachedDevices = @(
+                $devices | Where-Object { $_.State -eq "Attached" }
+            )
+            if ($attachedDevices.Count -eq 1) {
+                $camera = $attachedDevices[0]
+            } elseif ($attachedDevices.Count -gt 1) {
+                $camera = Select-WcamCamera -Devices $attachedDevices -ShowAllDevices
+            } else {
+                $camera = Select-WcamCamera -Devices $devices
+            }
         }
     } else {
         $camera = Select-WcamCamera -Devices $devices -BusId $BusId

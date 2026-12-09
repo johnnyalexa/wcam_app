@@ -57,11 +57,10 @@ From the project directory in that terminal, run:
 make attach-camera
 ```
 
-If exactly one USB device is already attached to WSL, the script recognizes it
-without prompting. Otherwise it automatically selects the Bison Integrated
-Camera (`5986:212b`) when available; if not, it lists the USB devices from
-`usbipd list` so you can select any connected webcam. You can also specify a
-device directly using its current BUSID:
+If one camera is detected, the script selects it automatically. If multiple
+cameras are detected (for example, both a built-in and an external webcam), it
+prompts you to choose, instead of automatically selecting the built-in camera.
+You can also specify a device directly using its current BUSID:
 
 ```bash
 make attach-camera BUSID=3-2
