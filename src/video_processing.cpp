@@ -20,6 +20,20 @@ bool add_element(GstBin* bin, ElementHandle& element)
     return true;
 }
 
+void configure_latest_frame_queue(GstElement* queue)
+{
+    g_object_set(
+        queue,
+        "max-size-buffers",
+        1u,
+        "max-size-bytes",
+        0u,
+        "max-size-time",
+        static_cast<guint64>(0),
+        nullptr);
+    gst_util_set_object_arg(G_OBJECT(queue), "leaky", "downstream");
+}
+
 bool set_flip_method(
     wcam_app::PreviewProcessingElements& elements,
     std::string& status)
@@ -65,72 +79,24 @@ int even_dimension(double scaled_dimension)
 bool select_inversion_branch(
     wcam_app::PreviewProcessingElements& elements,
     bool inversion_enabled,
-    bool wait_for_caps,
     std::string& error)
 {
-    if (inversion_enabled) {
-        g_object_set(elements.inversion_valve, "drop", FALSE, nullptr);
-        if (wait_for_caps) {
-            GstPad* inverter_sink =
-                gst_element_get_static_pad(elements.inverter, "sink");
-            if (inverter_sink == nullptr) {
-                g_object_set(elements.inversion_valve, "drop", TRUE, nullptr);
-                error = "GStreamer could not access the color inverter input.";
-                return false;
-            }
-
-            const gint64 deadline =
-                g_get_monotonic_time() + G_USEC_PER_SEC;
-            bool rgba_caps_negotiated = false;
-            while (g_get_monotonic_time() < deadline) {
-                GstCaps* caps = gst_pad_get_current_caps(inverter_sink);
-                if (caps != nullptr && gst_caps_get_size(caps) > 0) {
-                    const GstStructure* structure =
-                        gst_caps_get_structure(caps, 0);
-                    const gchar* format = structure != nullptr
-                        ? gst_structure_get_string(structure, "format")
-                        : nullptr;
-                    rgba_caps_negotiated =
-                        format != nullptr && std::string(format) == "RGBA";
-                    gst_caps_unref(caps);
-                    break;
-                }
-                if (caps != nullptr) {
-                    gst_caps_unref(caps);
-                }
-                g_usleep(10 * 1000);
-            }
-            gst_object_unref(inverter_sink);
-            if (!rgba_caps_negotiated) {
-                g_object_set(
-                    elements.inversion_valve,
-                    "drop",
-                    TRUE,
-                    nullptr);
-                error = "GStreamer did not negotiate RGBA input for color "
-                    "inversion.";
-                return false;
-            }
-        }
-    }
-
     const char* pad_name = inversion_enabled ? "sink_1" : "sink_0";
     GstPad* pad = gst_element_get_static_pad(
         elements.inversion_selector,
         pad_name);
     if (pad == nullptr) {
-        if (inversion_enabled) {
-            g_object_set(elements.inversion_valve, "drop", TRUE, nullptr);
-        }
         error = "GStreamer could not find the requested input-selector pad.";
         return false;
     }
 
     g_object_set(elements.inversion_selector, "active-pad", pad, nullptr);
     gst_object_unref(pad);
-    if (!inversion_enabled) {
-        g_object_set(elements.inversion_valve, "drop", TRUE, nullptr);
-    }
+    g_object_set(
+        elements.inversion_valve,
+        "drop",
+        !inversion_enabled,
+        nullptr);
     return true;
 }
 
@@ -257,6 +223,9 @@ bool wcam_app::append_preview_processing_chain(
             return false;
         }
 
+        configure_latest_frame_queue(raw_queue.get());
+        configure_latest_frame_queue(effect_queue.get());
+        g_object_set(selector.get(), "sync-streams", FALSE, nullptr);
         GObjectClass* valve_class = G_OBJECT_GET_CLASS(valve.get());
         if (g_object_class_find_property(valve_class, "drop-mode") != nullptr) {
             g_object_set(valve.get(), "drop-mode", 1, nullptr);
@@ -500,7 +469,6 @@ bool wcam_app::append_preview_processing_chain(
         if (!select_inversion_branch(
                 elements,
                 transforms.invert,
-                false,
                 selection_error)) {
             error = selection_error;
             return false;
@@ -647,7 +615,7 @@ bool wcam_app::toggle_color_inversion(
 
     const bool next_state = !elements.invert;
     std::string error;
-    if (!select_inversion_branch(elements, next_state, true, error)) {
+    if (!select_inversion_branch(elements, next_state, error)) {
         status = error;
         return false;
     }

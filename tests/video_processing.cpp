@@ -441,6 +441,22 @@ bool run_live_flip_inversion_checks(std::string& error)
         return false;
     }
 
+    if (!wcam_app::toggle_color_inversion(processing, status)
+        || !check_pixel_matches(sink, 20, 120, left, error)
+        || !check_pixel_matches(sink, 299, 120, right, error)
+        || !check_pixel_matches(sink, 160, 20, top, error)
+        || !check_pixel_matches(sink, 160, 219, bottom, error)
+        || !wcam_app::toggle_color_inversion(processing, status)
+        || !check_pixel_matches(sink, 20, 120, inverted_left, error)
+        || !check_pixel_matches(sink, 299, 120, inverted_right, error)
+        || !check_pixel_matches(sink, 160, 20, inverted_top, error)
+        || !check_pixel_matches(sink, 160, 219, inverted_bottom, error)) {
+        if (error.empty()) {
+            error = status;
+        }
+        return false;
+    }
+
     if (!read_pixel_pair(sink, 20, 120, 299, 120, left, right, error)
         || !wcam_app::toggle_horizontal_flip(processing, status)
         || !check_pixel_matches(sink, 20, 120, right, error)
