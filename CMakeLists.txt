@@ -79,6 +79,13 @@ endif()
 if(BUILD_TESTING)
     pkg_check_modules(GSTREAMER_APP REQUIRED IMPORTED_TARGET gstreamer-app-1.0)
     enable_testing()
+    add_executable(frame_rate_test tests/frame_rate.cpp)
+    target_include_directories(frame_rate_test
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    add_test(NAME frame_rate COMMAND frame_rate_test)
+
     add_test(
         NAME cli
         COMMAND bash

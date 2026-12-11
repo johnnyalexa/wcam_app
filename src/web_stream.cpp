@@ -116,6 +116,36 @@ void send_control_state(
     g_object_unref(builder);
 }
 
+void send_input_frame_rate(
+    SoupWebsocketConnection* connection,
+    double frames_per_second)
+{
+    if (connection == nullptr
+        || soup_websocket_connection_get_state(connection)
+            != SOUP_WEBSOCKET_STATE_OPEN) {
+        return;
+    }
+
+    JsonBuilder* builder = json_builder_new();
+    json_builder_begin_object(builder);
+    json_builder_set_member_name(builder, "type");
+    json_builder_add_string_value(builder, "fps");
+    json_builder_set_member_name(builder, "inputFps");
+    json_builder_add_double_value(builder, frames_per_second);
+    json_builder_end_object(builder);
+
+    JsonGenerator* generator = json_generator_new();
+    JsonNode* root = json_builder_get_root(builder);
+    json_generator_set_root(generator, root);
+    gchar* text = json_generator_to_data(generator, nullptr);
+    soup_websocket_connection_send_text(connection, text);
+
+    g_free(text);
+    json_node_free(root);
+    g_object_unref(generator);
+    g_object_unref(builder);
+}
+
 bool wait_for_promise(GstPromise* promise, std::string& error)
 {
     const GstPromiseResult result = gst_promise_wait(promise);
@@ -645,6 +675,11 @@ struct wcam_app::WebStreamServer::Impl {
         send_control_state(connection, processing, status);
     }
 
+    void publish_input_fps(double frames_per_second)
+    {
+        send_input_frame_rate(connection, frames_per_second);
+    }
+
     void connect_webrtc_signals()
     {
         ice_handler = g_signal_connect(
@@ -891,4 +926,9 @@ void wcam_app::WebStreamServer::dispatch()
 void wcam_app::WebStreamServer::publish_controls(const std::string& status)
 {
     impl_->publish_controls(status.c_str());
+}
+
+void wcam_app::WebStreamServer::publish_input_fps(double frames_per_second)
+{
+    impl_->publish_input_fps(frames_per_second);
 }

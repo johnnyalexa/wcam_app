@@ -26,7 +26,9 @@
     <button data-action="invert" aria-pressed="false">Invert: off</button>
     <p id="control-status">Controls are unavailable until connected.</p>
   </fieldset>
-  <p id="fps" aria-live="polite">FPS: --</p>
+  <p id="fps" aria-live="polite">
+    Camera input: -- FPS | Browser presented: -- FPS
+  </p>
   <video id="video" autoplay playsinline controls></video>
   <script>
     const button = document.querySelector("#connect");
@@ -43,9 +45,21 @@
     let fpsFrameCount = 0;
     let fpsLastUpdate = 0;
     let fpsTracking = false;
+    let inputFps = null;
+    let presentedFps = null;
+    let presentedFpsUnavailable = false;
 
     function setStatus(message) {
       status.textContent = message;
+    }
+
+    function updateFpsText() {
+      const inputText = inputFps === null ? "--" : inputFps.toFixed(1);
+      const presentedText = presentedFpsUnavailable
+        ? "unavailable"
+        : (presentedFps === null ? "--" : presentedFps.toFixed(1));
+      fps.textContent =
+        `Camera input: ${inputText} FPS | Browser presented: ${presentedText} FPS`;
     }
 
     function countVideoFrame(now) {
@@ -54,7 +68,8 @@
       fpsFrameCount += 1;
       const elapsed = now - fpsLastUpdate;
       if (elapsed >= 1000) {
-        fps.textContent = `FPS: ${(fpsFrameCount * 1000 / elapsed).toFixed(1)}`;
+        presentedFps = fpsFrameCount * 1000 / elapsed;
+        updateFpsText();
         fpsFrameCount = 0;
         fpsLastUpdate = now;
       }
@@ -64,12 +79,16 @@
     function startFpsCounter() {
       stopFpsCounter();
       if (typeof video.requestVideoFrameCallback !== "function") {
-        fps.textContent = "FPS: unavailable";
+        presentedFpsUnavailable = true;
+        updateFpsText();
         return;
       }
+      presentedFpsUnavailable = false;
       fpsTracking = true;
       fpsFrameCount = 0;
       fpsLastUpdate = 0;
+      presentedFps = null;
+      updateFpsText();
       fpsCallbackId = video.requestVideoFrameCallback(countVideoFrame);
     }
 
@@ -82,7 +101,10 @@
       fpsCallbackId = null;
       fpsFrameCount = 0;
       fpsLastUpdate = 0;
-      fps.textContent = "FPS: --";
+      presentedFps = null;
+      inputFps = null;
+      presentedFpsUnavailable = false;
+      updateFpsText();
     }
 
     function disconnect(statusMessage = "Disconnected.") {
@@ -221,6 +243,10 @@
             controls.querySelector('[data-action="scale-up"]').disabled =
               !message.canScale;
             controlStatus.textContent = message.status;
+          } else if (message.type === "fps") {
+            const rate = Number(message.inputFps);
+            inputFps = Number.isFinite(rate) && rate >= 0 ? rate : null;
+            updateFpsText();
           } else if (message.type === "control-error") {
             controlStatus.textContent = message.message;
           } else if (message.type === "error") {

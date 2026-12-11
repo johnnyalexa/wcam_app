@@ -1,12 +1,17 @@
 #include "wcam_app/video_preview.hpp"
+#include "wcam_app/frame_rate.hpp"
 #include "wcam_app/web_stream.hpp"
 
 #include <gst/gst.h>
 
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstring>
+#include <iomanip>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <poll.h>
 #include <termios.h>
@@ -170,6 +175,55 @@ const char* select_video_sink_factory()
     }
 
     return "autovideosink";
+}
+
+GstPadProbeReturn count_video_buffer(
+    GstPad*,
+    GstPadProbeInfo* info,
+    gpointer counter_data)
+{
+    if ((GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER) != 0) {
+        static_cast<wcam_app::FrameRateCounter*>(counter_data)->record_frame();
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+bool add_frame_rate_probe(
+    GstElement* element,
+    const char* pad_name,
+    wcam_app::FrameRateCounter& counter,
+    const char* description,
+    std::string& error)
+{
+    GstPad* pad = gst_element_get_static_pad(element, pad_name);
+    if (pad == nullptr) {
+        error = "Could not find the " + std::string(description)
+            + " pad for FPS measurement.";
+        return false;
+    }
+
+    const gulong probe_id = gst_pad_add_probe(
+        pad,
+        GST_PAD_PROBE_TYPE_BUFFER,
+        count_video_buffer,
+        &counter,
+        nullptr);
+    gst_object_unref(pad);
+    if (probe_id == 0) {
+        error = "Could not monitor the " + std::string(description)
+            + " frame rate.";
+        return false;
+    }
+    return true;
+}
+
+std::string format_local_frame_rates(double input_fps, double sink_fps)
+{
+    std::ostringstream text;
+    text << std::fixed << std::setprecision(1)
+         << "Camera input: " << input_fps << " FPS\n"
+         << "Display sink: " << sink_fps << " FPS";
+    return text.str();
 }
 
 void on_decode_pad_added(
@@ -343,6 +397,8 @@ bool wcam_app::run_video_preview(
         return false;
     }
 
+    FrameRateCounter input_fps_counter;
+    FrameRateCounter sink_fps_counter;
     PipelineHandle pipeline(gst_pipeline_new("wcam-preview"));
     if (!pipeline) {
         error = "GStreamer could not create the preview pipeline.";
@@ -485,7 +541,26 @@ bool wcam_app::run_video_preview(
             interactive_controls,
             processing,
             error,
-            web_stream_enabled ? &web_stream_elements : nullptr)) {
+            web_stream_enabled ? &web_stream_elements : nullptr,
+            !web_stream_enabled)) {
+        return false;
+    }
+
+    if (!add_frame_rate_probe(
+            converter_element,
+            "src",
+            input_fps_counter,
+            "camera input",
+            error)) {
+        return false;
+    }
+    if (!web_stream_enabled
+        && !add_frame_rate_probe(
+            sink_element,
+            "sink",
+            sink_fps_counter,
+            "display output",
+            error)) {
         return false;
     }
 
@@ -525,6 +600,11 @@ bool wcam_app::run_video_preview(
             "Press ? for help.\n");
     }
 
+    const auto sampling_start = FrameRateCounter::Clock::now();
+    input_fps_counter.start_sampling(sampling_start);
+    if (!web_stream_enabled) {
+        sink_fps_counter.start_sampling(sampling_start);
+    }
     if (gst_element_set_state(pipeline.get(), GST_STATE_PLAYING)
         == GST_STATE_CHANGE_FAILURE) {
         MessageHandle message(gst_bus_timed_pop_filtered(
@@ -554,6 +634,26 @@ bool wcam_app::run_video_preview(
             static_cast<GstMessageType>(GST_MESSAGE_ERROR | GST_MESSAGE_EOS)));
         if (web_server) {
             web_server->dispatch();
+        }
+        const auto sample_time = FrameRateCounter::Clock::now();
+        const bool input_rate_updated =
+            input_fps_counter.sample(sample_time);
+        const bool sink_rate_updated = !web_stream_enabled
+            && sink_fps_counter.sample(sample_time);
+        if (input_rate_updated && web_server) {
+            web_server->publish_input_fps(
+                input_fps_counter.frames_per_second());
+        }
+        if (processing.frame_rate_overlay != nullptr
+            && (input_rate_updated || sink_rate_updated)) {
+            const std::string text = format_local_frame_rates(
+                input_fps_counter.frames_per_second(),
+                sink_fps_counter.frames_per_second());
+            g_object_set(
+                processing.frame_rate_overlay,
+                "text",
+                text.c_str(),
+                nullptr);
         }
         if (!message) {
             continue;

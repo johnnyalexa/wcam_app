@@ -168,12 +168,17 @@ browser viewer is connected. The page provides controls for scale,
 horizontal/vertical flip, and color inversion; the terminal shortcuts remain
 available when the app is run interactively. The app itself hosts the HTTP
 page and WebSocket signaling server; no separate web server is needed. The
-page also displays browser playback FPS by counting presented video frames.
-This is the browser's observed playback rate, not the camera capture rate, and
-does not force the stream to a fixed FPS. The server listens on the local
-machine only. The user reports WebRTC playback working on the current PC after
-updating the camera driver; the reason for the earlier failure is unknown.
-Access from other devices or networks has not been validated.
+page displays camera input FPS alongside browser-presented FPS. Input FPS
+counts frames after camera decoding/conversion and before processing; browser
+FPS counts frames presented by the video element. In local preview mode, an
+overlay displays that input rate alongside buffers delivered to the display
+sink. The sink rate is not a direct measurement of monitor scanout or unique
+camera frames; the compositor can repeat the latest frame while producing
+output buffers. These are approximate one-second rates, not a frame-rate
+guarantee. The server listens on the local machine only. The user reports
+WebRTC playback working on the current PC after updating the camera driver;
+the reason for the earlier failure is unknown. Access from other devices or
+networks has not been validated.
 
 To manually verify that Chrome is receiving H.264 at 1080p, first start the app
 with a camera that supports this capture mode:

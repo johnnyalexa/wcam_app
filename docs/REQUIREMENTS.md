@@ -19,7 +19,8 @@ display, and optional WebRTC browser output are implemented. Synthetic tests
 cover transformed pixels and H.264 caps. The user reports that inversion works
 but is slow on one laptop, and that WebRTC playback now works on the current
 PC after a camera-driver update. The cause of the earlier WebRTC failure is
-unknown. End-to-end frame-rate validation remains open.
+unknown. Input/output FPS measurement is implemented; performance validation
+and a pass/fail threshold remain open.
 **Source:** `plan.md` and the original project challenge
 **Purpose:** Record each requirement, its current interpretation, and its
 dependencies before implementation begins.
@@ -576,7 +577,7 @@ encoded stream directly to the browser.
 </details>
 
 <details>
-<summary>FR-07 — Preserve frame rate · Status: Partially validated; application benchmark pending</summary>
+<summary>FR-07 — Preserve frame rate · Status: FPS comparison implemented; performance validation pending</summary>
 
 **Original wording**
 
@@ -595,7 +596,10 @@ output work; it does not guarantee frame-rate preservation.
 - [x] Camera input modes and nominal rates have been inspected.
 - [x] FPS display has been exercised during native preview.
 - [x] A 15-second camera-to-screen benchmark command is documented below.
-- [ ] Verify the browser playback FPS indicator during an active WebRTC stream.
+- [ ] Verify the new camera-input versus browser-presented FPS comparison
+  during an active WebRTC stream.
+- [ ] Verify the camera-input versus display-sink FPS overlay during a local
+  preview.
 
 **Manual validation**
 
@@ -627,8 +631,11 @@ camera-to-screen preview, not the full transformed/H.264 application.
 
 **Coding and validation sub-requirements**
 
-- [ ] Compare measured input and displayed output FPS during the same run.
+- [x] Count camera frames delivered to processing after decode/conversion.
+- [x] Compare the input rate with browser-presented FPS in WebRTC mode and
+  display-sink input FPS in local mode.
 - [ ] Record dropped frames when the sink reports them.
+- [ ] Validate the new rate readings in a manual run and record the results.
 
 **Acceptance**
 
@@ -636,12 +643,20 @@ The challenge specifies no minimum FPS, maximum latency, or acceptable
 frame-drop threshold. A numerical pass/fail threshold remains undecided;
 measurements are validation evidence, not mandatory user-facing telemetry.
 
-**Implementation:** The app displays the live pipeline directly through a
-screen sink, but it does not measure or report camera input FPS. The optional
-browser page counts video frames presented by the browser and displays a
-playback FPS estimate; it does not constrain the stream to a fixed rate.
-Existing throughput measurements came from separate GStreamer pipelines and
-do not establish the rate of the complete transformed wcam_app path.
+**Implementation:** A pad probe counts raw frames after camera decoding and
+conversion, before transforms. In local mode, a video overlay compares this
+input FPS with buffers delivered to the display sink. In WebRTC mode, the app
+sends the input rate to the browser over the signaling WebSocket, where it is
+shown beside the browser-presented FPS. Rates are approximately one-second
+averages; sink-delivered frames are not a direct measurement of physical
+monitor scanout or unique camera frames, since the compositor can repeat the
+latest frame while producing output buffers. The feature measures rates but
+does not enforce a target or guarantee frame-rate preservation.
+
+**Remaining validation:** Compare the readings during real local and WebRTC
+previews, then measure the complete transformed/H.264 path over a recorded
+interval. The older 30 FPS results were from separate GStreamer pipelines and
+do not establish the rate of the complete wcam_app path.
 
 </details>
 

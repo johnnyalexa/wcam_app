@@ -110,7 +110,8 @@ bool wcam_app::append_preview_processing_chain(
     bool interactive_controls,
     PreviewProcessingElements& elements,
     std::string& error,
-    WebRtcStreamElements* web_stream)
+    WebRtcStreamElements* web_stream,
+    bool show_frame_rate_overlay)
 {
     error.clear();
     elements = {};
@@ -314,6 +315,7 @@ bool wcam_app::append_preview_processing_chain(
     ElementHandle decoder;
     ElementHandle decoder_queue;
     ElementHandle display_converter;
+    ElementHandle frame_rate_overlay;
     if (output != nullptr) {
         decoder.reset(
             gst_element_factory_make("avdec_h264", "h264-decoder"));
@@ -329,6 +331,32 @@ bool wcam_app::append_preview_processing_chain(
         if (!decoder_queue || !display_converter) {
             error = "GStreamer could not create the local display elements.";
             return false;
+        }
+        if (show_frame_rate_overlay) {
+            frame_rate_overlay.reset(
+                gst_element_factory_make("textoverlay", "frame-rate-overlay"));
+            if (!frame_rate_overlay) {
+                error = "GStreamer could not create the 'textoverlay' element. "
+                    "Install 'gstreamer1.0-plugins-base' (run 'make setup').";
+                return false;
+            }
+            g_object_set(
+                frame_rate_overlay.get(),
+                "text",
+                "Camera input: -- FPS\nDisplay sink: -- FPS",
+                "font-desc",
+                "Sans 16",
+                "halignment",
+                0,
+                "valignment",
+                2,
+                "xpad",
+                16,
+                "ypad",
+                16,
+                "shaded-background",
+                TRUE,
+                nullptr);
         }
     }
     ElementHandle encoded_tee;
@@ -384,6 +412,7 @@ bool wcam_app::append_preview_processing_chain(
     GstElement* decoder_queue_element = decoder_queue.get();
     GstElement* decoder_element = decoder.get();
     GstElement* display_converter_element = display_converter.get();
+    GstElement* frame_rate_overlay_element = frame_rate_overlay.get();
     GstElement* encoded_tee_element = encoded_tee.get();
     GstElement* web_queue_element = web_queue.get();
     GstElement* web_valve_element = web_valve.get();
@@ -401,6 +430,7 @@ bool wcam_app::append_preview_processing_chain(
     elements.inversion_valve = valve.get();
     elements.scale_caps_filter = scale_caps_filter.get();
     elements.viewport_compositor = viewport_compositor.get();
+    elements.frame_rate_overlay = frame_rate_overlay.get();
     if ((flip && !add_element(bin, flip))
         || (inversion_input_converter
             && !add_element(bin, inversion_input_converter))
@@ -423,6 +453,7 @@ bool wcam_app::append_preview_processing_chain(
         || (decoder_queue && !add_element(bin, decoder_queue))
         || (decoder && !add_element(bin, decoder))
         || (display_converter && !add_element(bin, display_converter))
+        || (frame_rate_overlay && !add_element(bin, frame_rate_overlay))
         || (encoded_tee && !add_element(bin, encoded_tee))
         || (web_queue && !add_element(bin, web_queue))
         || (web_valve && !add_element(bin, web_valve))
@@ -568,8 +599,14 @@ bool wcam_app::append_preview_processing_chain(
         return false;
     }
     if (!link_next(decoder_element, "the H.264 decoder")
-        || !link_next(display_converter_element, "the display videoconvert")
-        || !link_next(output, "the video sink")) {
+        || !link_next(display_converter_element, "the display videoconvert")) {
+        return false;
+    }
+    if (frame_rate_overlay_element
+        && !link_next(frame_rate_overlay_element, "the FPS text overlay")) {
+        return false;
+    }
+    if (!link_next(output, "the video sink")) {
         return false;
     }
 

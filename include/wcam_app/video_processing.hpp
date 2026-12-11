@@ -19,6 +19,7 @@ struct PreviewProcessingElements {
     GstElement* inversion_valve = nullptr;
     GstElement* scale_caps_filter = nullptr;
     GstElement* viewport_compositor = nullptr;
+    GstElement* frame_rate_overlay = nullptr;
     GstPad* viewport_sink_pad = nullptr;
     bool flip_available = false;
     bool inversion_available = false;
@@ -45,7 +46,8 @@ bool append_preview_processing_chain(
     bool interactive_controls,
     PreviewProcessingElements& elements,
     std::string& error,
-    WebRtcStreamElements* web_stream = nullptr);
+    WebRtcStreamElements* web_stream = nullptr,
+    bool show_frame_rate_overlay = false);
 
 bool toggle_horizontal_flip(
     PreviewProcessingElements& elements,

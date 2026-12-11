@@ -24,6 +24,7 @@ public:
     bool start(std::string& error);
     void dispatch();
     void publish_controls(const std::string& status);
+    void publish_input_fps(double frames_per_second);
 
 private:
     struct Impl;
