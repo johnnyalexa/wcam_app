@@ -103,6 +103,21 @@ make build
 The build target does not install packages. If a required dependency is missing,
 it points to `make setup`. For a Debug build, run `make build BUILD_TYPE=Debug`.
 
+## Make targets
+
+Running `make` or `make help` lists the available targets; it does not run them.
+Run a target explicitly to perform that action:
+
+| Target | Description |
+|---|---|
+| `make setup` | Install Linux build/runtime dependencies and configure camera access. |
+| `make attach-camera` | Attach a USB camera to WSL. Optionally select one with `BUSID=...`. |
+| `make detach-camera` | Detach a USB camera from WSL. Optionally select one with `BUSID=...`. |
+| `make build` | Configure and compile the app. |
+| `make test` | Build the app and run the test suite. |
+| `make test-interactive` | Build and run the camera/display interactive test. |
+| `make clean` | Remove the build directory. |
+
 ## Command-line options
 
 The app accepts these options:
@@ -159,6 +174,27 @@ does not force the stream to a fixed FPS. The server listens on the local
 machine only. The user reports WebRTC playback working on the current PC after
 updating the camera driver; the reason for the earlier failure is unknown.
 Access from other devices or networks has not been validated.
+
+To manually verify that Chrome is receiving H.264 at 1080p, first start the app
+with a camera that supports this capture mode:
+
+```bash
+./build/wcam_app --web --resolution set 1920x1080
+```
+
+Before connecting from the page, open `chrome://webrtc-internals` in Chrome.
+Open the URL printed by the app in another tab and select **Connect**, then
+return to `webrtc-internals`. In the active PeerConnection's video
+`inbound-rtp` stats, check for `frameHeight=1080` and a codec entry such as
+`[codec]=H264 (...)`. For example:
+
+```text
+Stats graphs for inbound-rtp (kind=video, ..., frameHeight=1080, ..., [codec]=H264 (...))
+```
+
+Increasing `bytesReceived` and `framesDecoded` graphs confirm that video data
+is arriving and being decoded. A `decoderImplementation` value such as
+`ExternalDecoder (D3D11VideoDecoder)` identifies Chrome's selected decoder.
 
 When the app is connected to a terminal, you can also change the running
 preview interactively:

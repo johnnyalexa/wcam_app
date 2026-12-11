@@ -1,3 +1,5 @@
+.DEFAULT_GOAL := help
+
 BUILD_DIR ?= build
 BUILD_TYPE ?= Release
 
@@ -5,7 +7,21 @@ ifneq ($(strip $(BUSID)),)
 export CAMERA_BUSID := $(BUSID)
 endif
 
-.PHONY: setup attach-camera detach-camera build clean test test-interactive
+.PHONY: help setup attach-camera detach-camera build clean test test-interactive
+
+help:
+	@printf '%s\n' \
+		'Available targets:' \
+		'  setup            Install Linux build/runtime dependencies and configure camera access.' \
+		'  attach-camera    Attach a USB camera to WSL.' \
+		'  detach-camera    Detach a USB camera from WSL.' \
+		'  build            Configure and compile the app.' \
+		'  test             Build the app and run the test suite.' \
+		'  test-interactive Build and run the camera/display interactive test.' \
+		'  clean            Remove the build directory.' \
+		'  help             Show this target list.' \
+		'' \
+		'Examples: make build, make test, make attach-camera BUSID=3-2'
 
 setup:
 	bash scripts/setup-linux.sh
