@@ -18,9 +18,9 @@ Misc: A compiled programming language shall be used and ideally Linux for the ho
 display, and optional WebRTC browser output are implemented. Synthetic tests
 cover transformed pixels and H.264 caps. The user reports that inversion works
 but is slow on one laptop, and that WebRTC playback now works on the current
-PC after a camera-driver update. The cause of the earlier WebRTC failure is
-unknown. Input/output FPS measurement is implemented; performance validation
-and a pass/fail threshold remain open.
+PC after a camera-driver update. A work-laptop app run was reported at 30 FPS
+camera input and 30 FPS output, demonstrating rate matching in that setup.
+Broader performance validation and a pass/fail threshold remain open.
 **Source:** `plan.md` and the original project challenge
 **Purpose:** Record each requirement, its current interpretation, and its
 dependencies before implementation begins.
@@ -577,7 +577,7 @@ encoded stream directly to the browser.
 </details>
 
 <details>
-<summary>FR-07 — Preserve frame rate · Status: FPS comparison implemented; performance validation pending</summary>
+<summary>FR-07 — Preserve frame rate · Status: 30 FPS input/output observed on work laptop; broader performance validation pending</summary>
 
 **Original wording**
 
@@ -603,6 +603,9 @@ output work; it does not guarantee frame-rate preservation.
 
 **Manual validation**
 
+- [x] A work-laptop `wcam_app` run was reported at 30 FPS camera input and
+  30 FPS output. This demonstrates rate matching in that setup; the exact
+  output mode and measurement interval were not recorded.
 - [x] In the second environment, MJPEG 320x240 direct capture was reported
   at 30.15 FPS, with 30/30 frames and no sequence gaps.
 - [x] In that environment, GStreamer rendering at MJPEG 320x240 was reported
