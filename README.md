@@ -5,12 +5,36 @@ initially being developed and validated under WSL2 with a V4L2 camera.
 
 ## Overview
 
-The app discovers cameras, displays a live preview, and can request a capture
-size supported by the selected camera. Horizontal and vertical flips, color
-inversion, and interactive output scaling are supported. Processed frames are
-encoded as H.264; the default mode decodes them for local display, while
-`--web` sends the encoded stream to one connected browser viewer over WebRTC.
-End-to-end frame-rate preservation has not yet been benchmarked.
+`wcam_app` captures live video from a camera with GStreamer, applies optional
+image transforms, and sends the result either to a local display or to one
+browser viewer over WebRTC. It can select a camera and a supported capture
+resolution, flip or invert the image, and interactively scale the output.
+Raw camera input bypasses decoding; compressed input such as MJPEG is decoded
+to raw frames. `videoconvert` then adapts their pixel format for processing—it
+is not a decoder. The app encodes processed frames as H.264. Local preview
+decodes that H.264 stream for display, while `--web` sends it to the browser
+over WebRTC.
+
+The main video path is:
+
+```mermaid
+flowchart TD
+    A["Camera source"] --> B["Select camera and capture mode"]
+    B --> C["Decode compressed input<br/>(raw input bypasses decoder)"]
+    C --> D["Raw video frames"]
+    D --> E["videoconvert<br/>Adapt raw pixel format"]
+    E --> F["Optional transforms<br/>Flip · invert · scale"]
+    F --> G["H.264 encode and parse"]
+    G --> H{"Output mode"}
+    H -->|"Local preview"| I["H.264 decode and display conversion"]
+    I --> J["Native display sink"]
+    H -->|"--web"| K["RTP packetization and WebRTC"]
+    K --> L["Browser decodes and displays video"]
+```
+
+End-to-end frame-rate preservation has not yet been benchmarked. The app
+reports camera-input FPS and the browser-presented FPS or local display-sink
+FPS as separate measurements.
 
 ## Dependencies
 
@@ -270,15 +294,35 @@ To try a real preview manually:
 While the preview is running, press `+`, `-`, `h`, `v`, `i`, or `q` in the
 focused terminal.
 
-## Current status
+## Testing coverage
 
-The app can discover camera sources and display a live preview from the first
-source or a selected index. It can query and request capture modes supported
-by the selected camera. It can also scale the output frames interactively,
-invert colors, and flip the preview horizontally and/or vertically. H.264
-encoding and decoding are enabled before local display. The optional `--web`
-mode sends the encoded video to one connected browser over WebRTC instead of
-local screen output. The user reports WebRTC playback working on the current
-PC after a camera-driver update. The cause of the earlier failure is unknown.
-Inversion is functional, but the user reports it is slow on one laptop; the
-performance bottleneck has not been identified.
+`make test` builds the app and runs these CTest cases:
+
+| Test | Coverage |
+|---|---|
+| `cli` | Command-line options and error handling. |
+| `frame_rate` | FPS sampling calculations and startup warm-up behavior. |
+| `video_processing` | Synthetic frames through the GStreamer processing chain, including pixel-level transform checks and H.264 negotiation. |
+| `interactive_controls` | Controls in a live preview; requires an accessible 640x480 camera and graphical display, otherwise CTest skips it. |
+
+The processing test uses synthetic frames, not a physical camera. The automated
+suite does not connect a browser WebRTC peer. End-to-end camera-to-screen and
+camera-to-browser frame-rate performance still needs validation with the
+documented benchmark and live WebRTC measurements.
+
+## Requirements coverage
+
+| Requirement | Status |
+|---|---|
+| FR-01 Camera input | Implemented; preferred startup mode validated. |
+| FR-02 Scale the video | Implemented; synthetic output and live controls tested. |
+| FR-03 Invert colors | Implemented; synthetic output tested. |
+| FR-04 Flip the image | Implemented; synthetic output and live controls tested. |
+| FR-05 H.264 output | Implemented for local display and optional WebRTC. |
+| FR-06 Screen output | Implemented; native live preview tested. |
+| FR-07 Preserve frame rate | FPS comparison implemented; performance validation pending. |
+
+FR-07 has no agreed numeric FPS or frame-drop acceptance threshold yet. Its
+counters report measured rates; they do not guarantee frame-rate preservation.
+See [Requirements and Interpretation](docs/REQUIREMENTS.md) for the detailed
+requirement definitions, evidence, and remaining validation.
