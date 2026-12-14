@@ -3,6 +3,33 @@
 wcam_app is a C++17 real-time video processing application for Linux. It is
 initially being developed and validated under WSL2 with a V4L2 camera.
 
+## TL;DR
+
+On Ubuntu or Debian, from the project directory:
+
+```bash
+make setup
+make build
+```
+
+Setup installs prerequisites and, on WSL, offers to attach a USB camera. Native
+Linux does not need the WSL attachment step.
+
+Then choose one:
+
+```bash
+make test                                      # run the automated test suite
+./build/wcam_app --resolution set 640x480     # local preview
+./build/wcam_app --resolution set 640x480 --web # browser preview
+```
+
+For browser preview, open the URL printed by the app (normally
+`http://127.0.0.1:8080/`) and select **Connect**. The requested resolution
+must be supported by the camera. The automated tests do not cover every
+requirement or exercise the browser.
+
+Run `make` or `make help` to list all available Make targets.
+
 ## Overview
 
 `wcam_app` captures live video from a camera with GStreamer, applies optional
@@ -17,20 +44,14 @@ over WebRTC.
 
 The main video path is:
 
-```mermaid
-flowchart TD
-    A["Camera source"] --> B["Select camera and capture mode"]
-    B --> C["Decode compressed input<br/>(raw input bypasses decoder)"]
-    C --> D["Raw video frames"]
-    D --> E["videoconvert<br/>Adapt raw pixel format"]
-    E --> F["Optional transforms<br/>Flip · invert · scale"]
-    F --> G["H.264 encode and parse"]
-    G --> H{"Output mode"}
-    H -->|"Local preview"| I["H.264 decode and display conversion"]
-    I --> J["Native display sink"]
-    H -->|"--web"| K["RTP packetization and WebRTC"]
-    K --> L["Browser decodes and displays video"]
-```
+![Video path with GStreamer API and element notes](docs/video-path.svg)
+
+The camera note lists GStreamer API calls; the decode and transform notes name
+GStreamer elements. `videoconvert` changes raw pixel formats; the separate
+transform elements perform inversion, scaling, and flipping.
+FPS values are live measurements, not recorded video data: local preview
+draws both input and sink FPS onto frames before the display sink, while the
+browser shows input and browser-presented FPS separately on the page.
 
 End-to-end frame-rate preservation has not yet been benchmarked. The app
 reports camera-input FPS and the browser-presented FPS or local display-sink
@@ -204,6 +225,22 @@ WebRTC playback working on the current PC after updating the camera driver;
 the reason for the earlier failure is unknown. Access from other devices or
 networks has not been validated.
 
+### How browser controls work
+
+The browser sends button actions as JSON over the `/signal` WebSocket, which
+also carries WebRTC signaling. For example, the invert button sends:
+
+```json
+{"type":"control","action":"invert"}
+```
+
+The app accepts control actions once the WebRTC connection is established.
+Its WebSocket handler calls the same processing functions used by terminal
+shortcuts to update the GStreamer transform elements. Video travels separately
+over WebRTC. After a successful browser or terminal action, the app sends the
+updated control state back over the WebSocket; errors from browser actions are
+also reported to the page.
+
 To manually verify that Chrome is receiving H.264 at 1080p, first start the app
 with a camera that supports this capture mode:
 
@@ -230,7 +267,7 @@ preview interactively:
 
 | Key | Action |
 |---|---|
-| `+` / `-` | Zoom the image by 10% per press around the center of the fixed preview area. Enlargement is cropped equally at the edges; reduction is centered with black borders. The camera capture mode stays unchanged, and the scale is limited to 25%-400% of the negotiated input size. |
+| `+` / `-` | Multiply or divide the image scale by 1.1 per press around the center of the fixed preview area. Enlargement is cropped equally at the edges; reduction is centered with black borders. The camera capture mode stays unchanged, and the scale is limited to 25%-400% of the negotiated input size. |
 | `h` | Toggle horizontal flip. |
 | `v` | Toggle vertical flip. |
 | `i` | Toggle color inversion. |
@@ -238,7 +275,8 @@ preview interactively:
 | `?` | Show controls. |
 
 Keep the terminal focused while typing controls. `Ctrl+C` remains available.
-If stdin is not a terminal, only startup options and Ctrl+C are available.
+If stdin is not a terminal, keyboard shortcuts are unavailable; in `--web`
+mode, the browser controls remain available.
 After the transforms, raw frames pass through `x264enc` and `h264parse`.
 Without `--web`, `avdec_h264` decodes them back to raw frames for the native
 screen sink. With `--web`, the encoded stream is packetized as RTP for WebRTC
@@ -253,7 +291,7 @@ make clean
 This removes the build directory, including its CMake cache, so the next build
 configures from scratch.
 
-Run the CLI integration tests with:
+Run the automated test suite with:
 
 ```bash
 make test
@@ -298,8 +336,8 @@ focused terminal.
 
 `make test` builds the app and runs these CTest cases:
 
-See [tests/README.md](tests/README.md) for test setup, pipeline descriptions,
-how each test validates results, and environment-dependent skips.
+The test sources and scripts are in [tests/](tests/); the checks and
+environment-dependent skips are described above.
 
 | Test | Coverage |
 |---|---|

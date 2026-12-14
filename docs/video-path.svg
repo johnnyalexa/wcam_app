@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="1360" viewBox="0 0 1100 1360" role="img" aria-labelledby="title description">
+  <title id="title">wcam_app video path</title>
+  <desc id="description">Camera capture, decoding, conversion, transforms, and H.264 output. FPS is counted after input conversion, at the local display sink, or when the browser presents frames. Local FPS is drawn on video; browser FPS is displayed separately on the page.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 8 4 L 0 8 Z" fill="#28769b"/>
+    </marker>
+    <style>
+      .box { fill: #f0f0f0; stroke: #28769b; stroke-width: 1.5; }
+      .line { fill: none; stroke: #28769b; stroke-width: 2; marker-end: url(#arrow); }
+      .text { fill: #333; font: 16px sans-serif; }
+      .note { fill: #444; font: 15px sans-serif; }
+      .label { fill: #444; font: 14px sans-serif; }
+    </style>
+  </defs>
+  <rect width="1100" height="1360" fill="#fff"/>
+  <rect class="box" x="30" y="20" width="260" height="60"/>
+  <text class="text" x="160" y="55" text-anchor="middle">Camera source</text>
+  <path class="line" d="M 160 80 V 125"/>
+
+  <rect class="box" x="30" y="125" width="260" height="70"/>
+  <text class="text" x="160" y="154" text-anchor="middle">
+    <tspan x="160">Select camera and</tspan><tspan x="160" dy="20">capture mode</tspan>
+  </text>
+  <text class="note" x="335" y="132">
+    <tspan x="335">gst_device_monitor_get_devices()</tspan>
+    <tspan x="335" dy="20">gst_device_get_caps()</tspan>
+    <tspan x="335" dy="20">gst_caps_intersect_full()</tspan>
+    <tspan x="335" dy="20">gst_device_create_element()</tspan>
+  </text>
+  <path class="line" d="M 160 195 V 260"/>
+  <text class="label" x="180" y="235">MJPEG, raw, or other negotiated format</text>
+
+  <rect class="box" x="30" y="260" width="260" height="70"/>
+  <text class="text" x="160" y="289" text-anchor="middle">
+    <tspan x="160">Decode compressed input</tspan><tspan x="160" dy="20">Raw input needs no decoding</tspan>
+  </text>
+  <text class="note" x="335" y="276">
+    <tspan x="335">Selected MJPEG: jpegdec</tspan>
+    <tspan x="335" dy="20">Unconstrained input: decodebin</tspan>
+    <tspan x="335" dy="20">Selected raw: no decoder</tspan>
+  </text>
+  <path class="line" d="M 160 330 V 380"/>
+  <text class="label" x="180" y="360">video/x-raw</text>
+
+  <rect class="box" x="30" y="380" width="260" height="60"/>
+  <text class="text" x="160" y="415" text-anchor="middle">Raw video frames</text>
+  <path class="line" d="M 160 440 V 490"/>
+
+  <rect class="box" x="30" y="490" width="260" height="70"/>
+  <text class="text" x="160" y="519" text-anchor="middle">
+    <tspan x="160">videoconvert</tspan><tspan x="160" dy="20">Adapt raw pixel format</tspan>
+  </text>
+  <text class="note" x="335" y="509">
+    <tspan x="335">Input FPS: source-pad probe counts buffers</tspan>
+    <tspan x="335" dy="20">after conversion and before transforms.</tspan>
+    <tspan x="335" dy="20">FrameRateCounter samples about every second.</tspan>
+  </text>
+  <path class="line" d="M 160 560 V 610"/>
+
+  <rect class="box" x="30" y="610" width="260" height="70"/>
+  <text class="text" x="160" y="639" text-anchor="middle">
+    <tspan x="160">Optional transforms</tspan><tspan x="160" dy="20">Invert · scale · flip</tspan>
+  </text>
+  <text class="note" x="335" y="626">
+    <tspan x="335">Invert: frei0r-filter-invert0r</tspan>
+    <tspan x="335" dy="20">Scale: compositor</tspan>
+    <tspan x="335" dy="20">Flip: videoflip</tspan>
+  </text>
+  <path class="line" d="M 160 680 V 730"/>
+
+  <rect class="box" x="30" y="730" width="260" height="70"/>
+  <text class="text" x="160" y="759" text-anchor="middle">
+    <tspan x="160">H.264 encode and parse</tspan><tspan x="160" dy="20">x264enc · h264parse</tspan>
+  </text>
+  <path class="line" d="M 160 800 V 850"/>
+
+  <rect class="box" x="30" y="850" width="260" height="60"/>
+  <text class="text" x="160" y="885" text-anchor="middle">Output mode</text>
+  <path class="line" d="M 160 910 V 990"/>
+  <path class="line" d="M 290 880 H 500 V 990"/>
+  <text class="label" x="180" y="955">Local preview</text>
+  <text class="label" x="375" y="870">--web</text>
+
+  <rect class="box" x="30" y="990" width="260" height="70"/>
+  <text class="text" x="160" y="1019" text-anchor="middle">
+    <tspan x="160">H.264 decode and</tspan><tspan x="160" dy="20">display conversion</tspan>
+  </text>
+  <rect class="box" x="370" y="990" width="260" height="70"/>
+  <text class="text" x="500" y="1019" text-anchor="middle">
+    <tspan x="500">RTP packetization</tspan><tspan x="500" dy="20">and WebRTC</tspan>
+  </text>
+  <path class="line" d="M 160 1060 V 1110"/>
+  <path class="line" d="M 500 1060 V 1230"/>
+  <rect class="box" x="30" y="1110" width="260" height="70"/>
+  <text class="text" x="160" y="1130" text-anchor="middle">
+    <tspan x="160">textoverlay</tspan>
+    <tspan x="160" dy="20">Draw input and sink FPS</tspan>
+    <tspan x="160" dy="20">on local video</tspan>
+  </text>
+  <text class="note" x="650" y="1080">
+    <tspan x="650">Web: input FPS goes to the page</tspan>
+    <tspan x="650" dy="20">over the /signal WebSocket.</tspan>
+  </text>
+  <text class="note" x="650" y="1140">
+    <tspan x="650">Local: the sink-pad probe counts buffers.</tspan>
+    <tspan x="650" dy="20">Both rates update textoverlay via</tspan>
+    <tspan x="650" dy="20">g_object_set(..., "text", ...).</tspan>
+  </text>
+  <path class="line" d="M 160 1180 V 1230"/>
+  <rect class="box" x="30" y="1230" width="260" height="70"/>
+  <text class="text" x="160" y="1259" text-anchor="middle">
+    <tspan x="160">Native display sink</tspan><tspan x="160" dy="20">Sink-pad FPS probe</tspan>
+  </text>
+  <rect class="box" x="370" y="1230" width="260" height="70"/>
+  <text class="text" x="500" y="1259" text-anchor="middle">
+    <tspan x="500">Browser video element</tspan><tspan x="500" dy="20">Decodes and presents video</tspan>
+  </text>
+  <text class="note" x="650" y="1238">
+    <tspan x="650">Browser FPS: requestVideoFrameCallback()</tspan>
+    <tspan x="650" dy="20">counts presented frames. The page displays</tspan>
+    <tspan x="650" dy="20">input and browser FPS beside the video.</tspan>
+  </text>
+</svg>
