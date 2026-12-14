@@ -619,7 +619,10 @@ output work; it does not guarantee frame-rate preservation.
 - [ ] Run the documented 15-second benchmark and record its results. The
   existing approximately 12.15-second scaling run is not this fixed-duration
   benchmark.
-- [ ] Measure the full transformed and H.264 output path.
+- [x] The 640x480 interactive test measured the full transformed and H.264
+  local-display path over 21.43 seconds: 28.98 FPS input, 28.51 FPS at the
+  sink, and a sink-minus-input difference of -0.47 FPS. This is one
+  environment-dependent run, not an acceptance threshold or a drop count.
 
 For a 15-second camera preview and FPS measurement, run this command and let
 `timeout` stop it; do not close the preview window. Replace `/dev/video0` or
@@ -639,6 +642,8 @@ camera-to-screen preview, not the full transformed/H.264 application.
 - [x] Count camera frames delivered to processing after decode/conversion.
 - [x] Compare the input rate with browser-presented FPS in WebRTC mode and
   display-sink input FPS in local mode.
+- [x] Report interval and whole-run input and sink averages and their
+  difference during the interactive test, without an FPS-difference threshold.
 - [ ] Record dropped frames when the sink reports them.
 - [ ] Validate the new rate readings in a manual run and record the results.
 
@@ -658,10 +663,19 @@ monitor scanout or unique camera frames, since the compositor can repeat the
 latest frame while producing output buffers. The feature measures rates but
 does not enforce a target or guarantee frame-rate preservation.
 
-**Remaining validation:** Compare the readings during real local and WebRTC
-previews, then measure the complete transformed/H.264 path over a recorded
-interval. The separate GStreamer pipeline measurements do not establish the
-rate of the complete wcam_app path.
+Every preview reports input FPS about every 10 seconds, for the elapsed
+interval since the previous report. On exit it reports the whole run,
+including startup and all control changes; if a periodic report was printed,
+it also reports the final partial interval. In local mode, each report divides
+the sink buffer count by the same elapsed time and reports sink FPS minus
+input FPS. Missing required measurements fail the interactive test; the
+difference itself is informational. In WebRTC mode, browser output FPS is
+measured in the browser and is not available to the app for these reports.
+
+**Remaining validation:** Compare the live overlay readings during local and
+WebRTC previews, and repeat the complete transformed/H.264 measurement across
+different environments. The separate GStreamer pipeline measurements do not
+establish the rate of the complete wcam_app path.
 
 </details>
 

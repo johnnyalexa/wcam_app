@@ -320,7 +320,20 @@ boundary checks, it toggles both active flips off. At each scale, it sends four
 keys are spaced 250 ms apart so changes are visible in the preview; zoom-limit
 presses are sent 120 ms apart. It requires an accessible camera that advertises
 640x480 and a graphical display; CTest skips it when these are unavailable.
-Run just this suite with `make test-interactive`.
+Run just this suite with `make test-interactive`. It checks the periodic FPS
+reports and the final full-run summary. These include average input and
+display-sink FPS, buffer counts, and the signed difference (sink minus input).
+The test fails if the required measurements are unavailable, but does not pass
+or fail based on the FPS difference.
+
+The sink counts delivered buffers, which may include frames repeated by the
+compositor; the difference is not a count of lost frames or a measurement of
+physical screen refresh. Every local preview prints a report approximately
+every 10 seconds, covering the elapsed interval since the previous report.
+On exit it reports the full-run average, including startup, and, if a periodic
+report was printed, the final partial interval. No option is required. In
+`--web` mode, the app reports the input average; browser output FPS is measured
+in the browser and is not available to the app.
 
 To try a real preview manually:
 
@@ -342,7 +355,7 @@ environment-dependent skips are described above.
 | Test | Coverage |
 |---|---|
 | `cli` | Command-line options and error handling. |
-| `frame_rate` | FPS sampling calculations and startup warm-up behavior. |
+| `frame_rate` | FPS sampling, startup warm-up, and whole-run average calculations. |
 | `video_processing` | Synthetic frames through the GStreamer processing chain, including pixel-level transform checks and H.264 negotiation. |
 | `interactive_controls` | Controls in a live preview; requires an accessible 640x480 camera and graphical display, otherwise CTest skips it. |
 

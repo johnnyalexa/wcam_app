@@ -2,7 +2,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <optional>
 
 namespace wcam_app {
 
@@ -56,6 +58,11 @@ public:
         return frames_per_second_;
     }
 
+    std::uint64_t frame_count() const noexcept
+    {
+        return frames_.load(std::memory_order_relaxed);
+    }
+
 private:
     std::atomic<std::uint64_t> frames_{0};
     std::uint64_t previous_frames_ = 0;
@@ -63,5 +70,36 @@ private:
     double frames_per_second_ = 0.0;
     bool sampling_started_ = false;
 };
+
+struct FrameRateSummary
+{
+    double input_fps;
+    double sink_fps;
+    double difference_fps;
+};
+
+inline std::optional<double> average_frame_rate(
+    std::uint64_t frames,
+    double elapsed_seconds) noexcept
+{
+    if (frames == 0 || !std::isfinite(elapsed_seconds) || elapsed_seconds <= 0.0) {
+        return std::nullopt;
+    }
+    const double fps = static_cast<double>(frames) / elapsed_seconds;
+    return std::isfinite(fps) ? std::optional<double>{fps} : std::nullopt;
+}
+
+inline std::optional<FrameRateSummary> summarize_frame_rates(
+    std::uint64_t input_frames,
+    std::uint64_t sink_frames,
+    double elapsed_seconds) noexcept
+{
+    const auto input_fps = average_frame_rate(input_frames, elapsed_seconds);
+    const auto sink_fps = average_frame_rate(sink_frames, elapsed_seconds);
+    if (!input_fps || !sink_fps) {
+        return std::nullopt;
+    }
+    return FrameRateSummary{*input_fps, *sink_fps, *sink_fps - *input_fps};
+}
 
 }

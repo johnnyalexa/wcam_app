@@ -226,6 +226,37 @@ std::string format_local_frame_rates(double input_fps, double sink_fps)
     return text.str();
 }
 
+void print_frame_rate_report(
+    const char* label,
+    std::uint64_t input_frames,
+    std::uint64_t sink_frames,
+    double elapsed_seconds,
+    bool web_stream_enabled)
+{
+    const auto input_average = wcam_app::average_frame_rate(input_frames, elapsed_seconds);
+    const auto summary = web_stream_enabled
+        ? std::nullopt
+        : wcam_app::summarize_frame_rates(input_frames, sink_frames, elapsed_seconds);
+    if (!input_average || (!web_stream_enabled && !summary)) {
+        g_printerr("%s: unavailable (no input or display buffers observed, "
+            "or invalid measurement duration).\n", label);
+        return;
+    }
+
+    std::ostringstream report;
+    report << std::fixed << std::setprecision(2)
+           << label << ": duration=" << elapsed_seconds << "s, input="
+           << *input_average << " FPS (" << input_frames << " buffers)";
+    if (summary) {
+        report << ", sink=" << summary->sink_fps << " FPS ("
+               << sink_frames << " buffers), difference(sink-input)="
+               << std::showpos << summary->difference_fps << " FPS";
+    } else {
+        report << ", browser output FPS unavailable to the app";
+    }
+    g_print("%s\n", report.str().c_str());
+}
+
 void on_decode_pad_added(
     GstElement*,
     GstPad* source_pad,
@@ -617,13 +648,18 @@ bool wcam_app::run_video_preview(
         return false;
     }
 
+    auto interval_start = sampling_start;
+    std::uint64_t interval_input_start = 0;
+    std::uint64_t interval_sink_start = 0;
+    bool preview_succeeded = true;
     while (!stop_requested) {
         if (!handle_terminal_input(
                 terminal,
                 processing,
                 web_server.get(),
                 error)) {
-            return false;
+            preview_succeeded = false;
+            break;
         }
         if (stop_requested) {
             break;
@@ -655,18 +691,48 @@ bool wcam_app::run_video_preview(
                 text.c_str(),
                 nullptr);
         }
+        if (sample_time - interval_start >= std::chrono::seconds(10)) {
+            const auto input_frames = input_fps_counter.frame_count();
+            const auto sink_frames = sink_fps_counter.frame_count();
+            print_frame_rate_report(
+                "FPS interval",
+                input_frames - interval_input_start,
+                sink_frames - interval_sink_start,
+                std::chrono::duration<double>(sample_time - interval_start).count(),
+                web_stream_enabled);
+            interval_start = sample_time;
+            interval_input_start = input_frames;
+            interval_sink_start = sink_frames;
+        }
         if (!message) {
             continue;
         }
 
         if (GST_MESSAGE_TYPE(message.get()) == GST_MESSAGE_ERROR) {
             error = describe_gstreamer_error(message.get());
-            return false;
+            preview_succeeded = false;
+            break;
         }
         if (GST_MESSAGE_TYPE(message.get()) == GST_MESSAGE_EOS) {
             break;
         }
     }
 
-    return true;
+    const auto measurement_end = FrameRateCounter::Clock::now();
+    const auto input_frames = input_fps_counter.frame_count();
+    const auto sink_frames = sink_fps_counter.frame_count();
+    const double elapsed_seconds =
+        std::chrono::duration<double>(measurement_end - sampling_start).count();
+    if (interval_start != sampling_start) {
+        print_frame_rate_report(
+            "FPS final interval",
+            input_frames - interval_input_start,
+            sink_frames - interval_sink_start,
+            std::chrono::duration<double>(measurement_end - interval_start).count(),
+            web_stream_enabled);
+    }
+    print_frame_rate_report(
+        "FPS summary", input_frames, sink_frames, elapsed_seconds, web_stream_enabled);
+
+    return preview_succeeded;
 }

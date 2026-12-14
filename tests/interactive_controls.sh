@@ -116,6 +116,25 @@ assert_count "Flips disabled." 7
 assert_count "Color inversion enabled." 7
 assert_count "Color inversion disabled." 7
 assert_contains "Stopping preview."
+fps_pattern='duration=([1-9][0-9]*\.[0-9]+|0\.[0-9]*[1-9][0-9]*)s, input=[0-9]+\.[0-9]+ FPS \([0-9]*[1-9][0-9]* buffers\), sink=[0-9]+\.[0-9]+ FPS \([0-9]*[1-9][0-9]* buffers\), difference\(sink-input\)=[+-][0-9]+\.[0-9]+ FPS'
+fps_intervals=$(sed '/Stopping preview\./,$d' <<<"$output" \
+    | grep -oE "FPS interval: $fps_pattern" || true)
+[[ -n "$fps_intervals" ]] || fail "missing or invalid periodic FPS report"
+interval_count=$(grep -Fc 'FPS interval:' <<<"$output" || true)
+valid_interval_count=$(grep -Fc 'FPS interval:' <<<"$fps_intervals" || true)
+[[ "$interval_count" -eq "$valid_interval_count" ]] \
+    || fail "a periodic FPS report was missing, invalid, or printed after exit"
+if ! awk -F 'duration=|s,' '{if ($2 < 10) exit 1}' <<<"$fps_intervals"; then
+    fail "periodic FPS report covered less than 10 seconds"
+fi
+[[ "$output" != *"FPS interval: unavailable"* ]] \
+    || fail "unavailable periodic FPS report"
+assert_count "FPS final interval:" 1
+fps_final_interval=$(grep -oE "FPS final interval: $fps_pattern" <<<"$output" || true)
+[[ -n "$fps_final_interval" ]] || fail "missing or invalid final FPS interval"
+assert_count "FPS summary:" 1
+fps_summary=$(grep -oE "FPS summary: $fps_pattern" <<<"$output" || true)
+[[ -n "$fps_summary" ]] || fail "missing or invalid FPS summary"
 
 scale_values=$(grep -oE '\([0-9]+%;' <<<"$output" || true)
 [[ -n "$scale_values" ]] || fail "no scaled-image percentages were printed"
@@ -128,4 +147,5 @@ while IFS= read -r scale; do
     fi
 done <<<"$scale_values"
 
+printf '%s\n%s\n%s\n' "$fps_intervals" "$fps_final_interval" "$fps_summary"
 printf 'Interactive control tests passed.\n'

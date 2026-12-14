@@ -55,7 +55,7 @@ clean:
 	fi
 
 test: build
-	cd "$(BUILD_DIR)" && ctest --output-on-failure
+	cd "$(BUILD_DIR)" && ctest --output-on-failure --verbose
 
 test-interactive: build
-	cd "$(BUILD_DIR)" && ctest --output-on-failure -R '^interactive_controls$$'
+	cd "$(BUILD_DIR)" && ctest --output-on-failure --verbose -R '^interactive_controls$$'
