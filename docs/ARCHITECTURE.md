@@ -38,6 +38,12 @@ needed. The browser page reports playback FPS by counting frames presented by
 its video element. That browser-side rate is not the camera capture FPS and
 does not set or guarantee a target frame rate.
 
+Browser buttons send JSON control actions over `/signal`, the same WebSocket
+used for SDP/ICE signaling. Once WebRTC is connected, the server applies
+those actions using the same processing functions as the terminal controls.
+It sends updated control state or an error back to the page. Video travels
+separately over WebRTC.
+
 Camera discovery, capture-size selection, output scaling, inversion, flips,
 H.264 encoding, native display, and optional browser delivery are implemented.
 
@@ -66,9 +72,10 @@ listed separately so implementation is not confused with performance proof.
 | `src/video_preview.cpp` | Builds the top-level pipeline, chooses the native sink, handles terminal controls, signals, and GStreamer bus messages. |
 | `src/video_processing.cpp` | Builds the shared transform/scale/H.264 chain and implements interactive scale, inversion, and flip operations. |
 | `src/web_stream.cpp` | Hosts the HTTP page and WebSocket signaling, negotiates WebRTC, gates media to the connected viewer, and handles browser controls. |
-| `web/index.html` | Browser viewer and controls; its FPS value counts presented video frames. |
+| `web/index.html` | Browser viewer and controls; displays the app's input FPS and counts browser-presented FPS. |
 | `scripts/` | Linux setup and WSL USBIPD-WIN attach/detach helpers; these are provisioning tools, not part of the running media pipeline. |
 | `tests/cli.sh` | CLI/help/error-path integration checks. |
+| `tests/frame_rate.cpp` | Unit checks for FPS sampling and startup warm-up. |
 | `tests/video_processing.cpp` | Synthetic appsink integration checks for scaling, transforms, and H.264 processing. |
 | `tests/interactive_controls.sh` | Drives the real app in a pseudo-terminal; requires an accessible camera, display, and supported test mode. |
 
@@ -91,8 +98,8 @@ listed separately so implementation is not confused with performance proof.
 - `--web` starts the embedded local web server and WebRTC output, replacing
   the native display sink. It uses port 8080 or the next available port and
   prints the URL; open it and select **Connect** to view the stream.
-- When stdin is a terminal, `+` and `-` zoom the image by 10% per press around
-  the center of a fixed preview area, `h`/`v` toggle flips, `i` toggles
+- When stdin is a terminal, `+` and `-` multiply or divide the image scale
+  by 1.1 around the center of a fixed preview area, `h`/`v` toggle flips, `i` toggles
   inversion, `q` quits, and `?` prints controls. Enlargement is cropped
   symmetrically; reduction is centered with black borders. The scale preserves
   aspect ratio to the nearest even dimensions and is bounded to 25%-400% of
@@ -139,9 +146,9 @@ previews, the selected stream feeds one
 `xpos` and `ypos` center it in the preview: enlargement extends beyond the
 fixed viewport and is cropped; reduction leaves black borders. A capsfilter
 after the compositor keeps the displayed area at the negotiated input size.
-Interactive `+`/`-` updates the compositor pad geometry by reciprocal 10%
-steps, preserving aspect ratio and rounding dimensions to the nearest even
-number. The scale factor is bounded from 25% to 400%. This changes image size
+Interactive `+`/`-` multiplies or divides the scale by 1.1, preserving aspect
+ratio and rounding dimensions to the nearest even number. The scale factor is
+bounded from 25% to 400%. This changes image size
 within the preview, not camera capture resolution. When multiple transforms
 are requested, the flip stage follows inversion and the viewport compositor.
 This keeps flipping effective whichever inversion branch is selected and
@@ -227,13 +234,14 @@ starts, the selected GStreamer device creates the pipeline's source element.
 
 ### GStreamer APIs and libraries
 
-The application uses GStreamer's C API directly from C++. CMake discovers the
-`gstreamer-1.0` and `gstreamer-base-1.0` pkg-config modules and links them
-through the imported `PkgConfig::GSTREAMER` target. The test target also uses
-`gstreamer-app-1.0` for appsink-based synthetic-frame checks. These targets
-supply the GStreamer headers and link dependencies, including the GLib/GObject
-APIs used by calls such as `g_object_set()` and `g_signal_connect()`. The entry point calls
-`gst_init(&argc, &argv)` before using GStreamer.
+The application uses GStreamer's C API directly from C++. CMake discovers
+`gstreamer-1.0`, `gstreamer-webrtc-1.0`, and `gstreamer-sdp-1.0` through the
+imported `PkgConfig::GSTREAMER` target. It also links JSON-GLib and libsoup 3
+(or libsoup 2 as a fallback). The processing test uses `gstreamer-app-1.0` for
+appsink-based synthetic-frame checks. These dependencies supply the headers
+and libraries, including GLib/GObject APIs such as `g_object_set()` and
+`g_signal_connect()`. The entry point calls `gst_init(&argc, &argv)` before
+using GStreamer.
 
 The implementation uses these APIs:
 
@@ -252,9 +260,9 @@ The implementation uses these APIs:
 GStreamer libraries and GStreamer plugins are separate parts of the runtime.
 The linked library provides the API; element factories such as `v4l2src`,
 `decodebin`, `jpegdec`, `videoconvert`, `capsfilter`, and the display sinks are
-loaded from installed plugins at runtime. The default preview uses `decodebin`
-to select a decoder based on negotiated caps. An explicit JPEG mode uses
-`jpegdec`; an explicit raw-video mode links directly to `videoconvert`.
+loaded from installed plugins at runtime. An unconstrained capture uses
+`decodebin` based on negotiated caps. A preferred or explicitly selected JPEG
+mode uses `jpegdec`; a selected raw-video mode links directly to `videoconvert`.
 `ximagesink` is preferred for X11/WSLg, `waylandsink` for Wayland-only
 sessions, and `autovideosink` is the fallback.
 Transform filters are runtime plugins: `videoflip` is provided by GStreamer
@@ -331,12 +339,14 @@ shortcuts for the common workflow:
 - `make build` configures and builds the app. It checks for CMake, pkg-config,
   and GStreamer development files, and points to `make setup` if any are missing.
 - `make clean` removes the build directory, including its CMake configuration.
-- `make test` builds the app and runs CLI integration checks plus a
-camera/display-independent video-processing integration test through CTest.
-The latter feeds synthetic frames through the app's processing-chain builder
-and checks output pixels, scaling geometry, and H.264 caps at an appsink; it is
-an integration test, not a unit test. The `interactive_controls` test uses a
-real camera and display and is skipped when those prerequisites are unavailable.
+- `make test` builds the app and runs CLI checks, FPS counter unit checks, a
+  camera/display-independent video-processing integration test, and the
+  interactive-controls test through CTest. The processing test feeds synthetic
+  frames through the app's processing-chain builder and checks output pixels,
+  scaling geometry, and H.264 caps at an appsink. The interactive test uses a
+  real camera and display and is skipped when those prerequisites are unavailable.
+- `make test-interactive` builds the app and runs only the interactive-controls
+  test.
 
 The `setup`, `attach-camera`, `detach-camera`, `build`, `clean`, and `test`
 targets are implemented. Automated tests cover CLI behavior, interactive

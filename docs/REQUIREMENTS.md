@@ -19,11 +19,11 @@ display, and optional WebRTC browser output are implemented. Synthetic tests
 cover transformed pixels and H.264 caps. The user reports that inversion works
 but is slow on one laptop, and that WebRTC playback now works on the current
 PC after a camera-driver update. A work-laptop app run was reported at 30 FPS
-camera input and 30 FPS output, demonstrating rate matching in that setup.
-Broader performance validation and a pass/fail threshold remain open.
+camera input and 30 FPS output, though the measurement details were not
+recorded. Broader performance validation and a pass/fail threshold remain open.
 **Source:** `plan.md` and the original project challenge
-**Purpose:** Record each requirement, its current interpretation, and its
-dependencies before implementation begins.
+**Purpose:** Record each requirement, its interpretation, dependencies,
+implementation status, and validation evidence.
 
 **Current coverage:** Camera input, scaling, inversion, flipping, native
 screen preview, and optional browser output have working implementations.
@@ -32,9 +32,10 @@ negotiated H.264 caps. The interactive test drives a real 640x480 camera
 preview and checks control/status output, but does not capture rendered camera
 pixels. The preview encodes transformed raw frames as H.264 and decodes them
 for local display; WebRTC sends the encoded stream to the browser. Browser
-playback is manually reported working on the current PC, but neither a
-same-run input/output FPS comparison nor a full-application frame-rate
-benchmark is available.
+playback is manually reported working on the current PC. A work-laptop run
+was reported at 30 FPS input and output, but its output mode and measurement
+interval were not recorded; a repeatable full-application benchmark remains
+pending.
 
 ## Functional requirements
 
@@ -210,9 +211,9 @@ current V4L2 configuration.
 **Interpretation**
 
 Change the displayed image size without changing the camera's capture mode.
-In the interactive preview, `+` increases the image scale by 10% and `-`
-decreases it by the reciprocal 10% step. The image is centered in a fixed-size
-preview area: enlargement is cropped equally at the edges, and reduction is
+In the interactive preview, `+` multiplies the image scale by 1.1 and `-`
+divides it by 1.1. The image is centered in a fixed-size preview area:
+enlargement is cropped equally at the edges, and reduction is
 centered with black borders. Aspect ratio is preserved to the nearest even
 pixel dimensions, and image scale is bounded to 25%-400% of the negotiated
 input dimensions.
@@ -256,9 +257,9 @@ camera input, not wcam_app.
 
 **Acceptance**
 
-- [x] The synthetic processing test verifies the requested 10% scale-up and
-  scale-down image dimensions, centered compositor geometry, and black border
-  pixels for the reduced image.
+- [x] The synthetic processing test verifies scale-up and scale-down image
+  dimensions, centered compositor geometry, and black border pixels for the
+  reduced image.
 - [x] The live interactive test drives scaling to both limits and checks the
   reported sizes and bounds.
 - [ ] Visually verify scaling and centering from captured camera pixels.
@@ -266,9 +267,9 @@ camera input, not wcam_app.
 **Implementation:** The interactive preview uses a `compositor` pad to set
 the image size and centered position while a capsfilter keeps the output
 viewport at the negotiated input dimensions. `+`/`-` adjusts the compositor
-geometry by reciprocal 10% steps without changing camera capture caps. Image
-scale is limited to 25%-400%; dimensions are rounded to the nearest even pixel
-sizes.
+geometry by multiplying or dividing the scale by 1.1 without changing camera
+capture caps. Image scale is limited to 25%-400%; dimensions are rounded to
+the nearest even pixel sizes.
 
 **Validation evidence:** The `video_processing` CTest sends synthetic
 320x240 frames through the same processing-chain builder used by the app. It
@@ -331,9 +332,9 @@ sudo gst-launch-1.0 v4l2src device=/dev/video0 ! image/jpeg,width=640,height=480
 The user ran both commands. Each reached the PLAYING state, then ended after
 the `ximagesink` output window was closed and reported `Output window was
 closed`. The user reported that they worked. This confirms the camera-fed
-GStreamer pipelines ran, but visual comparison against an agreed inversion
-reference and validation in wcam_app remain outstanding. Prefer stopping the
-preview with `Ctrl+C` in the terminal.
+GStreamer pipelines ran. The effect was later confirmed visually in wcam_app,
+but comparison against an agreed inversion reference remains outstanding.
+Prefer stopping the preview with `Ctrl+C` in the terminal.
 
 **Coding sub-requirements**
 
@@ -344,8 +345,8 @@ preview with `Ctrl+C` in the terminal.
 
 - [x] The synthetic processing test verifies a white pixel becomes black
   while inversion is enabled and returns to white when disabled.
-- [ ] Verify color output in the live camera preview and across all claimed
-  input formats.
+- [ ] Compare live camera color output against a reference and verify all
+  claimed input formats.
 
 **Implementation:** The preview pipeline converts to RGBA, applies
 `frei0r-filter-invert0r`, and converts to a sink-compatible output format.
@@ -604,8 +605,9 @@ output work; it does not guarantee frame-rate preservation.
 **Manual validation**
 
 - [x] A work-laptop `wcam_app` run was reported at 30 FPS camera input and
-  30 FPS output. This demonstrates rate matching in that setup; the exact
-  output mode and measurement interval were not recorded.
+  30 FPS output. This was reported as rate matching in that setup; the exact
+  output mode and measurement interval were not recorded, so it is not a
+  repeatable benchmark.
 - [x] In the second environment, MJPEG 320x240 direct capture was reported
   at 30.15 FPS, with 30/30 frames and no sequence gaps.
 - [x] In that environment, GStreamer rendering at MJPEG 320x240 was reported
@@ -658,8 +660,8 @@ does not enforce a target or guarantee frame-rate preservation.
 
 **Remaining validation:** Compare the readings during real local and WebRTC
 previews, then measure the complete transformed/H.264 path over a recorded
-interval. The older 30 FPS results were from separate GStreamer pipelines and
-do not establish the rate of the complete wcam_app path.
+interval. The separate GStreamer pipeline measurements do not establish the
+rate of the complete wcam_app path.
 
 </details>
 
@@ -698,11 +700,11 @@ at `http://localhost:8080/` or the next available port and replaces the native
 screen preview; the selected URL is printed, and no separate web server is
 required. The viewer must connect explicitly; only one browser viewer is
 supported, and media is sent only while a peer connection is established. The
-page exposes scale, flip, and inversion controls, while
-terminal controls remain available when the app is run interactively. It also
-counts frames presented by the browser and displays the observed playback
-FPS. This is not a measurement of camera capture FPS and does not enforce a
-fixed stream rate. The user reports WebRTC playback working on the current PC
+page exposes scale, flip, and inversion controls, while terminal controls
+remain available when the app is run interactively. It displays the app's
+measured camera input FPS alongside the playback FPS counted from frames
+presented by the browser. Neither measurement enforces a fixed stream rate.
+The user reports WebRTC playback working on the current PC
 after a camera-driver update; the cause of the earlier failure is unknown.
 The FPS indicator has not been manually checked with a live stream. Access
 from other devices or networks has not been validated.
@@ -774,10 +776,11 @@ the camera video and displays it in a native window. It will support a normal
 preview and the required scaling, color inversion, horizontal flip, and
 vertical flip, with run options supplied through the CLI. The required H.264
 encoding remains in scope and is implemented as an encode/decode path before
-local display; a separate encoded output is not currently in scope.
+local display. The optional local browser output is an additional feature,
+not part of the original challenge.
 
 ## Deferred beyond the first release
 
-- Remote camera controls.
-- File recording and network streaming.
-- Camera setup and benchmark scripts.
+- Camera controls and streaming to remote devices or networks.
+- File recording.
+- A repeatable full-application benchmark.
